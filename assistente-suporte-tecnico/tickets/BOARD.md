@@ -13,11 +13,11 @@ Estados: `todo` · `in_progress` · `blocked` · `done`
 
 ## In progress
 
+- [ ] [T-013 — investigar_cadastro com consultas fixas](T-013-investigar-cadastro-consultas-fixas.md) — `in_progress` (falta testar pela Flora de teste com metadata.userId)
 - [ ] [T-011 — CI/CD para deploy de workflow n8n de teste](T-011-cicd-deploy-n8n-search-test.md) — `in_progress`
 
 ## Blocked
 
-- [ ] [T-013 — investigar_cadastro com consultas fixas](T-013-investigar-cadastro-consultas-fixas.md) — `blocked` (falta criar os índices no Mongo)
 - [ ] [T-008 — Integração MCP ao backend real](T-008-integracao-practium-mcp-backend-real.md) — `blocked` (entrega parcial na branch; falta MCP no ar, role/índices e userId autenticado)
 
 ## Done

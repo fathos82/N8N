@@ -1,6 +1,6 @@
 # T-013: investigar_cadastro — por que não apareceu opção num campo de cadastro
 
-**Status:** blocked
+**Status:** in_progress
 **Depends on:** T-008
 **Owner:** implementor
 
@@ -21,9 +21,9 @@ Quando o usuário diz que um campo de cadastro veio sem opções (ex.: "não apa
 
 O `mongodb-mcp-server` com `--indexCheck` só olha `explainResult.queryPlanner` na raiz (`@mongodb-js/mcp-tools-mongodb/dist/helpers/indexCheck.js`). Pipeline com `$lookup` gera explain em `stages[]`, sem `queryPlanner` na raiz, e é recusado como COLLSCAN **mesmo com índice**. É a mesma causa do "COLLSCAN com campo calculado" do T-008. Buscas simples (`find`) num campo indexado passam.
 
-## Bloqueio
+## Índices
 
-Os campos de referência não têm índice. Rodar `workflows/src/investigar-cadastro/indices.mongosh.js` com um usuário que tenha `createIndex` no banco `practium` (o usuário `mcp` é só leitura):
+Criados em 2026-12-04. Para outro ambiente, rodar `workflows/src/investigar-cadastro/indices.mongosh.js` com um usuário que tenha `createIndex` no banco `practium` (o usuário `mcp` é só leitura):
 
 ```
 mongosh "<string de conexão admin>" --file workflows/src/investigar-cadastro/indices.mongosh.js
@@ -36,8 +36,8 @@ Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índi
 - [x] Validação: `userId` inválido e `campo` fora da lista são recusados no n8n.
 - [x] Máquina de passos testada localmente com banco falso, incluindo documentos de outro dono (área intrusa, análise de outro usuário, catálogo privado alheio).
 - [x] Laço testado no n8n: `users` e `plans` (índice `_id`) respondem; `props` é recusada pelo index check até os índices existirem.
-- [ ] Índices criados.
-- [ ] Casos no n8n: agricultor com setor sem análise de solo; consultor com parcelamento; consultor pedindo propriedade de agricultor que não é dele (não encontrada).
+- [x] Índices criados (2026-12-04, 13 índices pelo mongosh).
+- [x] Casos no n8n com dados reais (2026-12-04): agricultor/análise de solo (2 propriedades, 11 áreas, 14 setores, todos com análise); consultor/parcelamento com filtro de propriedade; consultor/fertilizante; consultor pedindo propriedade de agricultora que não é dele → "não encontrei"; userId inválido e campo inválido recusados. O caso "setor sem análise" só foi coberto no teste local (não há setor assim no banco de dev).
 - [ ] Teste pela Flora de teste com `metadata.userId`.
 
 ## Limitações conhecidas
