@@ -13,6 +13,7 @@ Estados: `todo` · `in_progress` · `blocked` · `done`
 
 ## In progress
 
+- [ ] [T-013 — investigar_cadastro (subagente)](T-013-investigar-cadastro-consultas-fixas.md) — `in_progress` (falta testar pela Flora de teste com metadata.userId)
 - [ ] [T-011 — CI/CD para deploy de workflow n8n de teste](T-011-cicd-deploy-n8n-search-test.md) — `in_progress`
 
 ## Blocked

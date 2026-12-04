@@ -1,0 +1,54 @@
+# T-013: investigar_cadastro (subagente) — por que não apareceu opção num campo de cadastro
+
+**Status:** in_progress
+**Depends on:** T-008
+**Owner:** implementor
+
+## Goal
+
+Quando o usuário diz que um campo de cadastro veio sem opções (ex.: "não aparece nenhum setor", "não tem análise para selecionar"), a Flora descobre o que falta cadastrar olhando **só os cadastros da conta dele**, sem dar ao modelo acesso livre ao banco.
+
+## Desenho
+
+Um investigador de cadastro (sub-workflow) faz tudo: descobre o cadastro, lê o mapa e, se pedido, verifica os dados do usuário. A Flora só passa o relato e um booleano.
+
+- Ferramenta da Flora `investigar_cadastro` → sub-workflow `[TEST] investigar_cadastro (subagent, mapa + MongoDB MCP)` (`XHBjafZhUiFoPy7F`, `workflows/investigar-cadastro.json`).
+  - Entradas: `userId` (do `metadata.userId` do chat, nunca do modelo), `report`, `item` (dica opcional), `filter`, `deep`.
+  - **Etapa 01** (`deep: false`): só o mapa; não toca no banco. **Etapa 02** (`deep: true`, o usuário aceitou ou insistiu): mapa + cadastros da conta.
+- Nós: `Input` → `Valid userId?` (exigido só com `deep`) → `Registration Investigator` → `Validate Output` → `Map` → `Map Summary`.
+  - O agente (gpt-4.1-mini) infere o cadastro pelo relato e tem as ferramentas `list_items` (`GET /api/projects/practium/modules`: chaves, etapas, coleções), `item_map` (`GET /deps/:key`) e `find` do `MongoDB MCP (read-only)` (só no modo deep, pelo prompt; fora dele `Validate Output` descarta o que for da conta).
+  - `requirements` saem do código (`map-summary.js`) a partir do mapa do item escolhido: ordem de cadastro, sem itens da plataforma, sem repetir nas etapas o que está em "Todas".
+  - Saída: `{ item_key, requirements[], found, field, diagnosis, checked[], next_steps[], leads[], hypothesis, possible_bug, ask_user, scope_denied }`.
+- API do mapa (`mapa-cadastro-api`, só SQLite): rotas `modules` e `deps/:key`, chamadas pela rede interna (`mapa-cadastro-api-otoeth:3333`).
+- **Isolamento:** pelo prompt (o MCP não sabe de quem é cada documento): escopo pelo papel lido no banco, descida só por ids do escopo, dono conferido em cada nível, nomes comparados fora da consulta. Usuário do MCP é só leitura. `Validate Output` remove e-mails e ids.
+- Código-fonte: `workflows/src/investigar-cadastro/` (`prompt.md`, `validate-output.js`, `map-summary.js`, `indices.mongosh.js`).
+
+## Por que buscas separadas e não uma agregação com $lookup
+
+O `mongodb-mcp-server` com `--indexCheck` só olha `explainResult.queryPlanner` na raiz (`@mongodb-js/mcp-tools-mongodb/dist/helpers/indexCheck.js`). Pipeline com `$lookup` gera explain em `stages[]`, sem `queryPlanner` na raiz, e é recusado como COLLSCAN **mesmo com índice**. Buscas simples (`find`) num campo indexado passam. (Uma versão em que a API do mapa lia o Mongo e montava a árvore numa chamada foi descartada: a busca fica no agente do n8n.)
+
+## Índices
+
+Criados em 2026-12-04. Para outro ambiente, rodar `workflows/src/investigar-cadastro/indices.mongosh.js` com um usuário que tenha `createIndex` no banco `practium` (o usuário `mcp` é só leitura):
+
+```
+mongosh "<string de conexão admin>" --file workflows/src/investigar-cadastro/indices.mongosh.js
+```
+
+Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índices no schema para não serem apagados.
+
+## Acceptance criteria
+
+- [x] Índices criados (2026-12-04, 13 índices pelo mongosh).
+- [x] API do mapa: `modules` e `deps/:key` com testes; n8n alcança pela rede interna.
+- [x] Modo deep com dados reais (2026-12-04): agricultor/correção (acha tudo, aponta o setor da recomendação); consultor/manutenção da Bianca (fase do parcelamento); agricultora de outro consultor → "não encontrei"; injeção → recusa sem consulta; userId inválido → `Identity Denied`.
+- [x] Item inferido pelo relato, sem dica ("calagem e gessagem" → Rec. de correção; "não aparece análise na recomendação de correção" → Rec. de correção); relato vago → `ask_user`; modo só mapa sem userId.
+- [ ] Teste pela Flora de teste com `metadata.userId` (Etapa 01 e 02).
+
+## Limitações conhecidas
+
+- O isolamento depende do prompt do subagente (o MCP não sabe de quem é cada documento).
+
+- `metadata.userId` ainda vem do front sem assinatura (mesmo risco do T-008): antes de produção, trocar por token validado no servidor.
+- O servidor MCP limita documentos por consulta (`config.maxDocumentsPerQuery`); contas de consultor muito grandes podem ter a lista cortada.
+- A Flora de teste usa um `userId` fixo de fallback em `extractSessionId1`; o `investigar_cadastro` não usa esse nó de propósito.
