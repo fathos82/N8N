@@ -17,6 +17,7 @@ Estados: `todo` · `in_progress` · `blocked` · `done`
 
 ## Blocked
 
+- [ ] [T-013 — investigar_cadastro com consultas fixas](T-013-investigar-cadastro-consultas-fixas.md) — `blocked` (falta criar os índices no Mongo)
 - [ ] [T-008 — Integração MCP ao backend real](T-008-integracao-practium-mcp-backend-real.md) — `blocked` (entrega parcial na branch; falta MCP no ar, role/índices e userId autenticado)
 
 ## Done

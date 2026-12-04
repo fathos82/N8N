@@ -1,0 +1,219 @@
+{
+  "name": "[TEST] investigar_cadastro (consultas fixas, MongoDB MCP)",
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "userId"
+            },
+            {
+              "name": "campo"
+            },
+            {
+              "name": "propriedade"
+            },
+            {
+              "name": "area"
+            },
+            {
+              "name": "setor"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a2",
+      "name": "Passo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: máquina de passos com buscas fixas; só userId validado e ids vindos das próprias buscas entram nos filtros.\n// Máquina de passos do investigar_cadastro.\n// Cada passo pede UMA busca simples (find) num campo indexado; o n8n executa no MCP e devolve aqui.\n// O MCP só aceita consultas cujo plano principal usa índice (o index check não entende $lookup),\n// por isso a cadeia é percorrida em buscas separadas, de cima para baixo, parando no primeiro nível vazio.\n// Só o userId validado e ids vindos das próprias buscas entram nos filtros. Nomes nunca entram.\n\nconst CAMPOS = {\n  propriedade:     { nivel: 'props' },\n  area:            { nivel: 'areas' },\n  setor:           { nivel: 'sectors' },\n  analise_solo:    { nivel: 'sectors', folha: 'soilanalyses' },\n  analise_foliar:  { nivel: 'sectors', folha: 'plantanalyses' },\n  rec_correcao:    { nivel: 'sectors', folha: 'plantingadvices' },\n  parcelamento:    { nivel: 'areas', parcelamento: true },\n  fertilizante:    { catalogo: 'fertilizante' },\n  pacote_produtos: { catalogo: 'pacote' },\n};\nconst HEX = /^[0-9a-f]{24}$/;\nconst LIMITE = 1000;\nconst idStr = (v) => (v && typeof v === 'object' ? String(v.$oid ?? v) : String(v ?? ''));\n\n// Acha o array de documentos em qualquer formato de saída do MCP Client (texto ou objeto).\nfunction extrairDocumentos(saida) {\n  const visitados = new Set();\n  const buscar = (v) => {\n    if (v == null || visitados.has(v)) return null;\n    if (typeof v === 'string') {\n      for (let i = v.indexOf('{'); i >= 0; i = v.indexOf('{', i + 1)) {\n        for (let j = v.lastIndexOf('}'); j > i; j = v.lastIndexOf('}', j - 1)) {\n          try { const r = buscar(JSON.parse(v.slice(i, j + 1))); if (r) return r; } catch (e) { /* tenta menor */ }\n        }\n      }\n      const a = v.indexOf('['), b = v.lastIndexOf(']');\n      if (a >= 0 && b > a) { try { const arr = JSON.parse(v.slice(a, b + 1)); if (Array.isArray(arr)) return arr; } catch (e) { /* nada */ } }\n      return null;\n    }\n    if (typeof v !== 'object') return null;\n    visitados.add(v);\n    if (Array.isArray(v.documents)) return v.documents;\n    for (const k of Object.keys(v)) { const r = buscar(v[k]); if (r) return r; }\n    return null;\n  };\n  return buscar(saida);\n}\n\nconst busca = (fase, collection, filter, projection) => ({\n  fase, mcp: { connectionId: 'preconfigured', database: 'practium', collection, filter, projection, limit: LIMITE },\n});\n\n// Recebe o estado e a resposta da busca anterior; devolve { estado, proxima } ou { estado, fim: true }.\nfunction passo(estado, resposta) {\n  const e = { ...estado };\n  const docs = resposta === undefined ? null : extrairDocumentos(resposta);\n  if (resposta !== undefined && !docs) return { estado: { ...e, erro: 'falha_consulta' }, fim: true };\n  const cfg = CAMPOS[e.campo];\n\n  switch (e.fase) {\n    case undefined: {\n      if (!HEX.test(e.uid || '')) return { estado: { ...e, erro: 'userId_invalido' }, fim: true };\n      if (!cfg) return { estado: { ...e, erro: 'campo_invalido' }, fim: true };\n      return { estado: e, proxima: busca('usuario', 'users', { _id: { $oid: e.uid }, deletedAt: null },\n        { role: 1, status: 1, name: 1, 'subscription.status': 1, 'subscription.expiresIn': 1,\n          'subscription.totalProps': 1, 'subscription.totalSamples': 1, 'subscription.plan': 1 }) };\n    }\n    case 'usuario': {\n      const u = docs[0];\n      if (!u) return { estado: { ...e, erro: 'identidade_negada' }, fim: true };\n      const s = u.subscription || {};\n      e.role = u.role; e.status = u.status; e.nome = u.name;\n      e.conta = { status: s.status, vence: s.expiresIn, propriedades: s.totalProps, amostras: s.totalSamples };\n      if (!['farmer', 'consultant', 'company'].includes(u.role)) return { estado: e, fim: true };\n      const plano = idStr(s.plan);\n      if (HEX.test(plano)) return { estado: e, proxima: busca('plano', 'plans', { _id: { $oid: plano } }, { maxProps: 1, maxSamples: 1 }) };\n      return iniciarCampo(e);\n    }\n    case 'plano': {\n      const p = docs[0] || {};\n      e.plano = { maxPropriedades: p.maxProps, maxAmostras: p.maxSamples };\n      return iniciarCampo(e);\n    }\n    case 'fert_publicos':\n      e.fert = docs.map((d) => d.category);\n      return { estado: e, proxima: busca('fert_proprios', 'fertilizers', { owner: e.uid, active: true }, { category: 1 }) };\n    case 'fert_proprios':\n      e.fert = [...e.fert, ...docs.map((d) => d.category)];\n      return { estado: e, fim: true };\n    case 'pacotes':\n      e.pacotes = docs.map((d) => d.name);\n      return { estado: e, fim: true };\n    case 'agric_dono':\n    case 'agric_raiz': {\n      const vistos = new Set((e.agricultores || []).map((a) => a.fid));\n      e.agricultores = [...(e.agricultores || []),\n        ...docs.map((d) => ({ fid: idStr(d._id), nome: d.name })).filter((a) => !vistos.has(a.fid))];\n      if (e.fase === 'agric_dono' && e.role === 'company')\n        return { estado: e, proxima: busca('agric_raiz', 'users', { 'binding.rootOwner': e.uid, role: 'farmer', deletedAt: null }, { name: 1 }) };\n      return buscarProps(e);\n    }\n    case 'props': {\n      const fids = new Set(e.agricultores.map((a) => a.fid));\n      e.props = docs.filter((d) => fids.has(idStr(d.userId))).map((d) => ({ pid: idStr(d._id), nome: d.name, fid: idStr(d.userId) }));\n      if (!e.props.length || cfg.nivel === 'props') return { estado: e, fim: true };\n      return { estado: e, proxima: busca('areas', 'areas', { propId: { $in: e.props.map((p) => p.pid) } }, { name: 1, culture: 1, propId: 1, userId: 1 }) };\n    }\n    case 'areas': {\n      const dono = new Map(e.props.map((p) => [p.pid, p.fid]));\n      e.areas = docs.filter((d) => dono.get(idStr(d.propId)) === idStr(d.userId))\n        .map((d) => ({ aid: idStr(d._id), nome: d.name, cultura: d.culture, pid: idStr(d.propId), fid: idStr(d.userId) }));\n      if (!e.areas.length || cfg.nivel === 'areas' && !cfg.parcelamento) return { estado: e, fim: true };\n      if (cfg.parcelamento) return { estado: e, proxima: busca('parc_publicos', 'parcellings', { isPublic: true }, { culture: 1 }) };\n      return { estado: e, proxima: busca('setores', 'sectors', { areaId: { $in: e.areas.map((a) => a.aid) } }, { name: 1, areaId: 1, userId: 1 }) };\n    }\n    case 'parc_publicos':\n      e.parcPublicos = docs.map((d) => d.culture);\n      return { estado: e, proxima: busca('parc_props', 'parcellings', { farmIds: { $in: e.props.map((p) => p.pid) } }, { culture: 1, farmIds: 1 }) };\n    case 'parc_props':\n      e.parcProps = docs.map((d) => ({ cultura: d.culture, farmIds: (d.farmIds || []).map(idStr) }));\n      return { estado: e, fim: true };\n    case 'setores': {\n      const dono = new Map(e.areas.map((a) => [a.aid, a.fid]));\n      e.setores = docs.filter((d) => dono.get(idStr(d.areaId)) === idStr(d.userId))\n        .map((d) => ({ sid: idStr(d._id), nome: d.name, aid: idStr(d.areaId), fid: idStr(d.userId) }));\n      if (!e.setores.length || !cfg.folha) return { estado: e, fim: true };\n      return { estado: e, proxima: busca('folha', cfg.folha, { sectors: { $in: e.setores.map((s) => s.sid) } }, { sectors: 1, user: 1 }) };\n    }\n    case 'folha': {\n      const dono = new Map(e.setores.map((s) => [s.sid, s.fid]));\n      const qtd = {};\n      docs.forEach((d) => (d.sectors || []).map(idStr).forEach((sid) => {\n        if (dono.has(sid) && dono.get(sid) === idStr(d.user)) qtd[sid] = (qtd[sid] || 0) + 1;\n      }));\n      e.folha = qtd;\n      return { estado: e, fim: true };\n    }\n    default:\n      return { estado: { ...e, erro: 'falha_consulta' }, fim: true };\n  }\n}\n\nfunction iniciarCampo(e) {\n  const cfg = CAMPOS[e.campo];\n  if (cfg.catalogo === 'fertilizante') return { estado: e, proxima: busca('fert_publicos', 'fertilizers', { isPublic: true, active: true }, { category: 1 }) };\n  if (cfg.catalogo === 'pacote') return { estado: e, proxima: busca('pacotes', 'fertilizerpacks', { userId: e.uid }, { name: 1 }) };\n  if (e.role === 'farmer') { e.agricultores = [{ fid: e.uid, nome: e.nome }]; return buscarProps(e); }\n  return { estado: e, proxima: busca('agric_dono', 'users', { 'binding.owner': e.uid, role: 'farmer', deletedAt: null }, { name: 1 }) };\n}\n\nfunction buscarProps(e) {\n  if (!e.agricultores.length) return { estado: e, fim: true };\n  return { estado: e, proxima: busca('props', 'props', { userId: { $in: e.agricultores.map((a) => a.fid) } }, { name: 1, userId: 1 }) };\n}\n\n// Monta a mesma árvore que o diagnosticar espera (agricultores → propriedades → áreas → setores).\nfunction montarArvore(e) {\n  const cnt = (arr) => arr.reduce((m, c) => ((m[c] = (m[c] || 0) + 1), m), {});\n  const pub = cnt(e.parcPublicos || []);\n  const parcDaArea = (a) => {\n    const proprios = (e.parcProps || []).filter((p) => p.farmIds.includes(a.pid));\n    const total = (e.parcPublicos || []).length + proprios.length;\n    const mesma = (pub[a.cultura] || 0) + proprios.filter((p) => p.cultura === a.cultura).length;\n    return { total, mesmaCultura: mesma };\n  };\n  const u = { role: e.role, status: e.status, conta: e.conta || {}, plano: e.plano ? [e.plano] : [] };\n  if (e.fert) u.fertilizantes = Object.entries(cnt(e.fert)).map(([categoria, qtd]) => ({ categoria, qtd }));\n  if (e.pacotes) u.pacotes = e.pacotes.map((nome) => ({ nome }));\n  if (e.agricultores) {\n    u.agricultores = e.agricultores.map((a) => ({ nome: a.nome,\n      propriedades: (e.props || []).filter((p) => p.fid === a.fid).map((p) => ({ nome: p.nome,\n        areas: (e.areas || []).filter((x) => x.pid === p.pid).map((x) => ({ nome: x.nome, cultura: x.cultura,\n          ...(e.parcPublicos ? { parcelamentos: parcDaArea(x) } : {}),\n          setores: (e.setores || []).filter((s) => s.aid === x.aid).map((s) => ({ nome: s.nome,\n            ...(e.folha ? { qtd: e.folha[s.sid] || 0 } : {}) })) })) })) }));\n  }\n  return { documents: [u] };\n}\n\n\nconst MAX_PASSOS = 12;\nconst limpa = (v) => (typeof v === 'string' ? v.slice(0, 80) : '');\nlet r;\nif ($runIndex === 0) {\n  const ent = $input.first().json;\n  const estado = { uid: String(ent.userId || ''), campo: String(ent.campo || '').trim(), n: 0,\n    filtros: { propriedade: limpa(ent.propriedade), area: limpa(ent.area), setor: limpa(ent.setor) } };\n  r = passo(estado, undefined);\n} else {\n  const ant = $('Passo').last().json;\n  const estado = { ...ant.estado, fase: ant.proxima.fase, n: (ant.estado.n || 0) + 1 };\n  r = estado.n > MAX_PASSOS\n    ? { estado: { ...estado, erro: 'falha_consulta' }, fim: true }\n    : passo(estado, $input.all().map((i) => i.json));\n}\nreturn [{ json: { estado: r.estado, proxima: r.proxima || null, fim: !!r.fim } }];\n"
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Terminou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.fim }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Buscar (MongoDB MCP, somente leitura)",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        160
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "endpointUrl": "http://mongodb-mcp-logs-b1huk1-mongodb-mcp-logs-1:3000/mcp",
+        "tool": {
+          "__rl": true,
+          "value": "find",
+          "mode": "list",
+          "cachedResultName": "find"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify($json.proxima.mcp) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "a5",
+      "name": "Diagnosticar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: monta a resposta a partir do estado final; filtros por nome são aplicados aqui, fora da consulta.\n// Transforma o resultado da consulta fixa em diagnóstico curto para a Flora.\n// Filtros por nome (propriedade/área/setor) são aplicados aqui, nunca na consulta.\n\nconst ROTULO = {\n  propriedade: 'Propriedade', area: 'Área', setor: 'Setor',\n  analise_solo: 'Análise de solo', analise_foliar: 'Análise foliar', rec_correcao: 'Rec. de correção',\n  parcelamento: 'Parcelamento', fertilizante: 'Fertilizante', pacote_produtos: 'Pacote de produtos',\n};\nconst MAX_LISTA = 15;\n\nconst norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\nconst casa = (nome, filtro) => !filtro || norm(nome).includes(norm(filtro));\nconst corta = (arr) => (arr.length > MAX_LISTA ? [...arr.slice(0, MAX_LISTA), `… e mais ${arr.length - MAX_LISTA}`] : arr);\n\n// Acha o array \"documents\" em qualquer formato de saída do MCP Client.\nfunction extrairDocumentos(saida) {\n  const visitados = new Set();\n  const buscar = (v) => {\n    if (v == null || visitados.has(v)) return null;\n    if (typeof v === 'string') {\n      const i = v.indexOf('{');\n      if (i < 0) return null;\n      for (let j = v.lastIndexOf('}'); j > i; j = v.lastIndexOf('}', j - 1)) {\n        try { const r = buscar(JSON.parse(v.slice(i, j + 1))); if (r) return r; } catch (e) { /* tenta menor */ }\n      }\n      return null;\n    }\n    if (typeof v !== 'object') return null;\n    visitados.add(v);\n    if (Array.isArray(v.documents)) return v.documents;\n    for (const k of Object.keys(v)) { const r = buscar(v[k]); if (r) return r; }\n    return null;\n  };\n  return buscar(saida);\n}\n\nfunction diagnosticar(saida, entrada) {\n  const campo = entrada.campo;\n  const rotulo = ROTULO[campo];\n  const docs = extrairDocumentos(saida);\n  if (!docs) return { ok: false, erro: 'falha_consulta', mensagem: 'Não consegui consultar os cadastros agora. Tente de novo em instantes ou acione o suporte humano.' };\n  const u = docs[0];\n  if (!u) return { ok: false, erro: 'identidade_negada', mensagem: 'Não foi possível identificar a conta desta conversa.' };\n  if (!['farmer', 'consultant', 'company'].includes(u.role)) return { ok: false, erro: 'papel_nao_suportado', mensagem: 'A investigação de cadastro não está disponível para este tipo de conta.' };\n\n  const conta = u.conta || {};\n  const plano = (u.plano || [])[0] || {};\n  const avisos = [];\n  if (u.status === false) avisos.push('A conta está inativa.');\n  if (conta.status && conta.status !== 'active') avisos.push(`A assinatura está com status \"${conta.status}\".`);\n  if (conta.vence && new Date(conta.vence.$date || conta.vence) < new Date()) avisos.push('A assinatura está vencida.');\n  if (plano.maxPropriedades != null && conta.propriedades >= plano.maxPropriedades) avisos.push(`Limite de propriedades do plano atingido (${conta.propriedades}/${plano.maxPropriedades}).`);\n  if (plano.maxAmostras != null && conta.amostras >= plano.maxAmostras) avisos.push(`Limite de análises do plano atingido (${conta.amostras}/${plano.maxAmostras}).`);\n\n  const base = { ok: true, campo: rotulo, avisos };\n\n  // Catálogo\n  if (campo === 'fertilizante') {\n    const cats = (u.fertilizantes || []).map((c) => `${c.categoria}: ${c.qtd}`);\n    return { ...base, encontrado: cats.length > 0,\n      verificado: [{ precisa: 'Fertilizante ativo visível para a conta', encontrado: cats.length ? 'sim' : 'não', detalhe: cats.join(', ') || 'nenhum' }],\n      diagnostico: cats.length\n        ? 'Há fertilizantes visíveis. A tela mostra só a categoria da etapa (lime = corretivo, conditioner = condicionador, fertilizer, special); se a categoria da etapa estiver com 0, é isso que falta.'\n        : 'Não há nenhum fertilizante ativo visível para esta conta.' };\n  }\n  if (campo === 'pacote_produtos') {\n    const p = (u.pacotes || []).map((x) => x.nome);\n    return { ...base, encontrado: p.length > 0,\n      verificado: [{ precisa: 'Pacote de produtos da conta', encontrado: p.length ? `sim (${p.length})` : 'não', detalhe: corta(p).join(', ') || 'nenhum' }],\n      diagnostico: p.length ? 'A conta tem pacotes de produtos cadastrados.' : 'A conta não tem nenhum pacote de produtos cadastrado. É preciso cadastrar um antes do Planejamento.' };\n  }\n\n  // Cadeia de campo: agricultor → propriedade → área → setor → folha\n  const ags = u.agricultores || [];\n  if (!ags.length) {\n    return { ...base, encontrado: false, verificado: [{ precisa: 'Agricultor', encontrado: 'não', detalhe: u.role === 'farmer' ? 'conta de agricultor não encontrada' : 'nenhum agricultor vinculado a esta conta' }],\n      diagnostico: u.role === 'farmer' ? 'Não encontrei os dados de agricultor desta conta.' : 'Esta conta não tem nenhum agricultor vinculado. É preciso cadastrar ou vincular um agricultor primeiro.' };\n  }\n  const multi = ags.length > 1;\n  const props = ags.flatMap((a) => (a.propriedades || []).map((p) => ({ ...p, agricultor: a.nome })))\n    .filter((p) => casa(p.nome, entrada.propriedade));\n  const verificado = [];\n  const rotuloProp = (p) => (multi ? `${p.nome} (${p.agricultor})` : p.nome);\n\n  if (!props.length) {\n    verificado.push({ precisa: 'Propriedade', encontrado: 'não', detalhe: entrada.propriedade ? `nenhuma com \"${entrada.propriedade}\" na conta` : 'nenhuma cadastrada' });\n    return { ...base, encontrado: false, verificado, diagnostico: entrada.propriedade ? `Não encontrei a propriedade \"${entrada.propriedade}\" nesta conta.` : 'Não há nenhuma propriedade cadastrada. É preciso cadastrar a propriedade primeiro.' };\n  }\n  verificado.push({ precisa: 'Propriedade', encontrado: `sim (${props.length})`, detalhe: corta(props.map(rotuloProp)).join(', ') });\n  if (campo === 'propriedade') return { ...base, encontrado: true, verificado, diagnostico: 'As propriedades existem nesta conta.' };\n\n  const areas = props.flatMap((p) => (p.areas || []).map((a) => ({ ...a, prop: rotuloProp(p) })))\n    .filter((a) => casa(a.nome, entrada.area));\n  const semArea = props.filter((p) => !(p.areas || []).length).map(rotuloProp);\n  if (!areas.length) {\n    verificado.push({ precisa: 'Área', encontrado: 'não', detalhe: entrada.area ? `nenhuma com \"${entrada.area}\"` : 'nenhuma cadastrada' });\n    return { ...base, encontrado: false, verificado, diagnostico: entrada.area ? `Não encontrei a área \"${entrada.area}\" nas propriedades da conta.` : 'A propriedade não tem nenhuma área cadastrada. É preciso cadastrar a área primeiro.' };\n  }\n  verificado.push({ precisa: 'Área', encontrado: `sim (${areas.length})`, detalhe: semArea.length ? `sem área: ${corta(semArea).join(', ')}` : '' });\n\n  if (campo === 'area') return { ...base, encontrado: true, verificado, diagnostico: semArea.length ? `Estas propriedades ainda não têm área: ${corta(semArea).join(', ')}.` : 'As áreas existem.' };\n\n  if (campo === 'parcelamento') {\n    const sem = areas.filter((a) => !(a.parcelamentos || {}).mesmaCultura);\n    verificado.push({ precisa: 'Parcelamento da mesma cultura da área', encontrado: sem.length ? `faltando em ${sem.length}` : 'sim',\n      detalhe: corta(sem.map((a) => `${a.prop} › ${a.nome} (${a.cultura}; visíveis de outra cultura: ${(a.parcelamentos || {}).total || 0})`)).join('; ') });\n    return { ...base, encontrado: !sem.length, verificado,\n      diagnostico: sem.length ? 'Não há parcelamento da mesma cultura da área disponível (público ou ligado à propriedade). A tela só mostra parcelamentos da cultura da área.' : 'Há parcelamentos compatíveis com a cultura das áreas.' };\n  }\n\n  const setores = areas.flatMap((a) => (a.setores || []).map((s) => ({ ...s, caminho: `${a.prop} › ${a.nome} › ${s.nome}` })))\n    .filter((s) => casa(s.nome, entrada.setor));\n  const areasSemSetor = areas.filter((a) => !(a.setores || []).length).map((a) => `${a.prop} › ${a.nome}`);\n  if (!setores.length) {\n    verificado.push({ precisa: 'Setor', encontrado: 'não', detalhe: entrada.setor ? `nenhum com \"${entrada.setor}\"` : 'nenhum cadastrado' });\n    return { ...base, encontrado: false, verificado, diagnostico: entrada.setor ? `Não encontrei o setor \"${entrada.setor}\".` : 'A área não tem nenhum setor cadastrado. É preciso cadastrar o setor primeiro.' };\n  }\n  verificado.push({ precisa: 'Setor', encontrado: `sim (${setores.length})`, detalhe: areasSemSetor.length ? `áreas sem setor: ${corta(areasSemSetor).join(', ')}` : '' });\n  if (campo === 'setor') return { ...base, encontrado: true, verificado, diagnostico: areasSemSetor.length ? `Estas áreas ainda não têm setor: ${corta(areasSemSetor).join(', ')}.` : 'Os setores existem.' };\n\n  const sem = setores.filter((s) => !s.qtd).map((s) => s.caminho);\n  verificado.push({ precisa: rotulo, encontrado: sem.length ? `faltando em ${sem.length} de ${setores.length} setores` : 'sim', detalhe: corta(sem).join('; ') });\n  return { ...base, encontrado: !sem.length, verificado,\n    diagnostico: sem.length ? `${rotulo}: não há cadastro para ${sem.length === 1 ? 'o setor' : 'os setores'} ${corta(sem).join('; ')}. É preciso cadastrar antes de continuar.` : `${rotulo}: todos os setores verificados têm cadastro.` };\n}\n\n\n// Monta a mesma árvore que o diagnosticar espera (agricultores → propriedades → áreas → setores).\nfunction montarArvore(e) {\n  const cnt = (arr) => arr.reduce((m, c) => ((m[c] = (m[c] || 0) + 1), m), {});\n  const pub = cnt(e.parcPublicos || []);\n  const parcDaArea = (a) => {\n    const proprios = (e.parcProps || []).filter((p) => p.farmIds.includes(a.pid));\n    const total = (e.parcPublicos || []).length + proprios.length;\n    const mesma = (pub[a.cultura] || 0) + proprios.filter((p) => p.cultura === a.cultura).length;\n    return { total, mesmaCultura: mesma };\n  };\n  const u = { role: e.role, status: e.status, conta: e.conta || {}, plano: e.plano ? [e.plano] : [] };\n  if (e.fert) u.fertilizantes = Object.entries(cnt(e.fert)).map(([categoria, qtd]) => ({ categoria, qtd }));\n  if (e.pacotes) u.pacotes = e.pacotes.map((nome) => ({ nome }));\n  if (e.agricultores) {\n    u.agricultores = e.agricultores.map((a) => ({ nome: a.nome,\n      propriedades: (e.props || []).filter((p) => p.fid === a.fid).map((p) => ({ nome: p.nome,\n        areas: (e.areas || []).filter((x) => x.pid === p.pid).map((x) => ({ nome: x.nome, cultura: x.cultura,\n          ...(e.parcPublicos ? { parcelamentos: parcDaArea(x) } : {}),\n          setores: (e.setores || []).filter((s) => s.aid === x.aid).map((s) => ({ nome: s.nome,\n            ...(e.folha ? { qtd: e.folha[s.sid] || 0 } : {}) })) })) })) }));\n  }\n  return { documents: [u] };\n}\n\nconst MSG = {\n  userId_invalido: 'Não foi possível identificar a conta desta conversa.',\n  identidade_negada: 'Não foi possível identificar a conta desta conversa.',\n  campo_invalido: 'Campo inválido. Use um destes: propriedade, area, setor, analise_solo, analise_foliar, rec_correcao, parcelamento, fertilizante, pacote_produtos.',\n  falha_consulta: 'Não consegui consultar os cadastros agora. Tente de novo em instantes ou acione o suporte humano.',\n};\nconst e = $json.estado || {};\nif (e.erro) return [{ json: { ok: false, erro: e.erro, mensagem: MSG[e.erro] || MSG.falha_consulta } }];\nreturn [{ json: diagnosticar(montarArvore(e), { campo: e.campo, ...(e.filtros || {}) }) }];\n"
+      }
+    },
+    {
+      "id": "a6",
+      "name": "Falha na Consulta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        240
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "f2",
+              "name": "erro",
+              "value": "falha_consulta",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "mensagem",
+              "value": "Não consegui consultar os cadastros agora. Tente de novo em instantes ou acione o suporte humano.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Passo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Passo": {
+      "main": [
+        [
+          {
+            "node": "Terminou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Terminou?": {
+      "main": [
+        [
+          {
+            "node": "Diagnosticar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar (MongoDB MCP, somente leitura)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar (MongoDB MCP, somente leitura)": {
+      "main": [
+        [
+          {
+            "node": "Passo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha na Consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
