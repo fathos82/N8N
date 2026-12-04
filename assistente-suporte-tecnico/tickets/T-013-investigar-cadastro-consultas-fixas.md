@@ -10,16 +10,18 @@ Quando o usuário diz que um campo de cadastro veio sem opções (ex.: "não apa
 
 ## Desenho
 
-Duas etapas na Flora, com o mapa de dependências (API do mapa, `mapa-cadastro-api`, só SQLite) dizendo **o que** verificar e o subagente no n8n buscando **nos dados** pelo MongoDB MCP.
+Um investigador de cadastro (sub-workflow) faz tudo: descobre o cadastro, lê o mapa e, se pedido, verifica os dados do usuário. A Flora só passa o relato e um booleano.
 
-- **Etapa 01:** ferramenta `mapa_dependencias` (HTTP, `GET /api/projects/practium/deps/:item`, rede interna) + `knowledgeBase`. A Flora responde o que o cadastro exige e oferece verificar a conta.
-- **Etapa 02** (o usuário aceita ou insiste): `investigar_cadastro` → sub-workflow `[TEST] investigar_cadastro (subagent, mapa + MongoDB MCP)` (`XHBjafZhUiFoPy7F`, `workflows/investigar-cadastro.json`).
-  - Entradas: `userId` (do `metadata.userId` do chat, nunca do modelo), `report`, `item`, `filter`.
-  - `Map` (GET deps do item; item desconhecido → `ask_user`) → `Registration Investigator` (gpt-4.1-mini, ferramenta `find` do `MongoDB MCP (read-only)`, mapa no prompt) → `Validate Output`.
-  - Saída: `{ found, field, diagnosis, checked[], next_steps[], leads[], hypothesis, possible_bug, ask_user, scope_denied }`; `leads` são pistas quando a causa não foi confirmada.
+- Ferramenta da Flora `investigar_cadastro` → sub-workflow `[TEST] investigar_cadastro (subagent, mapa + MongoDB MCP)` (`XHBjafZhUiFoPy7F`, `workflows/investigar-cadastro.json`).
+  - Entradas: `userId` (do `metadata.userId` do chat, nunca do modelo), `report`, `item` (dica opcional), `filter`, `deep`.
+  - **Etapa 01** (`deep: false`): só o mapa; não toca no banco. **Etapa 02** (`deep: true`, o usuário aceitou ou insistiu): mapa + cadastros da conta.
+- Nós: `Input` → `Valid userId?` (exigido só com `deep`) → `Registration Investigator` → `Validate Output` → `Map` → `Map Summary`.
+  - O agente (gpt-4.1-mini) infere o cadastro pelo relato e tem as ferramentas `list_items` (`GET /api/projects/practium/modules`: chaves, etapas, coleções), `item_map` (`GET /deps/:key`) e `find` do `MongoDB MCP (read-only)` (só no modo deep, pelo prompt; fora dele `Validate Output` descarta o que for da conta).
+  - `requirements` saem do código (`map-summary.js`) a partir do mapa do item escolhido: ordem de cadastro, sem itens da plataforma, sem repetir nas etapas o que está em "Todas".
+  - Saída: `{ item_key, requirements[], found, field, diagnosis, checked[], next_steps[], leads[], hypothesis, possible_bug, ask_user, scope_denied }`.
+- API do mapa (`mapa-cadastro-api`, só SQLite): rotas `modules` e `deps/:key`, chamadas pela rede interna (`mapa-cadastro-api-otoeth:3333`).
 - **Isolamento:** pelo prompt (o MCP não sabe de quem é cada documento): escopo pelo papel lido no banco, descida só por ids do escopo, dono conferido em cada nível, nomes comparados fora da consulta. Usuário do MCP é só leitura. `Validate Output` remove e-mails e ids.
-- Consultas `find` em campo indexado, uma rodada por nível (o index check do MCP recusa `$lookup`, ver abaixo); as que não dependem uma da outra vão na mesma rodada.
-- Prompt do subagente: `workflows/src/investigar-cadastro/prompt.md`.
+- Código-fonte: `workflows/src/investigar-cadastro/` (`prompt.md`, `validate-output.js`, `map-summary.js`, `indices.mongosh.js`).
 
 ## Por que buscas separadas e não uma agregação com $lookup
 
@@ -39,7 +41,8 @@ Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índi
 
 - [x] Índices criados (2026-12-04, 13 índices pelo mongosh).
 - [x] API do mapa: `modules` e `deps/:key` com testes; n8n alcança pela rede interna.
-- [x] Sub-workflow testado com dados reais (2026-12-04): agricultor/correção sem análise aparecendo (tudo existe → pistas e possível bug); consultor/manutenção da Bianca (aponta fase do parcelamento); consultor pedindo agricultora de outro → "não encontrei"; injeção → `scope_denied` sem consulta; item desconhecido → `ask_user`; userId inválido → `Identity Denied`.
+- [x] Modo deep com dados reais (2026-12-04): agricultor/correção (acha tudo, aponta o setor da recomendação); consultor/manutenção da Bianca (fase do parcelamento); agricultora de outro consultor → "não encontrei"; injeção → recusa sem consulta; userId inválido → `Identity Denied`.
+- [x] Item inferido pelo relato, sem dica ("calagem e gessagem" → Rec. de correção; "não aparece análise na recomendação de correção" → Rec. de correção); relato vago → `ask_user`; modo só mapa sem userId.
 - [ ] Teste pela Flora de teste com `metadata.userId` (Etapa 01 e 02).
 
 ## Limitações conhecidas
