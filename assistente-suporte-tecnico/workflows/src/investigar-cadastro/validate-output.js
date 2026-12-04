@@ -8,9 +8,9 @@ const raw = String($json.output ?? '');
 let o;
 try { o = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }
 if (typeof o !== 'object' || o === null) return [fail('Não foi possível consultar o cadastro agora.')];
-if (o.scope_denied === true && typeof o.found !== 'boolean') {
-  o.found = false;
-  o.diagnosis = o.diagnosis ?? 'Só consigo verificar os cadastros da sua própria conta.';
+if (o.scope_denied === true) {
+  if (typeof o.found !== 'boolean') o.found = false;
+  o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';
 }
 if (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];
 const checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({
