@@ -2,7 +2,7 @@
 const scrub = (v) => typeof v === 'string'
   ? v.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]').replace(/\b[0-9a-f]{24}\b/g, '[id]')
   : v;
-const fail = (msg) => ({ json: { found: false, field: null, diagnosis: msg, checked: [], next_steps: [],
+const fail = (msg) => ({ json: { found: false, field: null, diagnosis: msg, checked: [], next_steps: [], leads: [],
   hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false, error: true } });
 const raw = String($json.output ?? '');
 let o;
@@ -21,6 +21,7 @@ return [{ json: {
   diagnosis: scrub(o.diagnosis ?? null),
   checked,
   next_steps: Array.isArray(o.next_steps) ? o.next_steps.slice(0, 5).map(scrub) : [],
+  leads: Array.isArray(o.leads) ? o.leads.slice(0, 5).map(scrub) : [],
   hypothesis: o.hypothesis === true,
   possible_bug: scrub(o.possible_bug ?? null),
   ask_user: scrub(o.ask_user ?? null),
