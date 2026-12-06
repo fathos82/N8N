@@ -20,6 +20,9 @@ const indices = [
   ['parcellings', { isPublic: 1 }],
   ['fertilizers', { isPublic: 1 }],
   ['fertilizers', { owner: 1 }],
+  ['fertilizationplanadvices', { sectors: 1 }],
+  ['foliarapplicationadvices', { sectors: 1 }],
+  ['fielddiaryentries', { sectors: 1 }],
 ];
 
 for (const [col, chave] of indices) {

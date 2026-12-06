@@ -18,7 +18,8 @@ const checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({
 // Fora do modo de investigação não há nada da conta do usuário.
 const deep = $('Input').first().json.deep === true || $('Input').first().json.deep === 'true';
 const key = /^[a-z][a-z0-9_]{0,40}$/.test(String(o.item_key ?? '')) ? o.item_key : null;
-if (!deep) { o.scope_denied = false; o.possible_bug = null; o.leads = []; o.hypothesis = false; o.found = !!key; }
+// Modo só mapa: o que importa são os requirements (calculados em código); o texto livre do agente sai.
+if (!deep) { o.scope_denied = false; o.possible_bug = null; o.leads = []; o.hypothesis = false; o.found = !!key; o.diagnosis = null; o.next_steps = []; }
 return [{ json: {
   item_key: key,
   found: o.found,
