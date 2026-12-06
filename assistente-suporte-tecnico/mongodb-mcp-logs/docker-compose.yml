@@ -13,11 +13,34 @@ services:
       --disabledTools export,mongodb-logs,atlas,connect
       --indexCheck
       --timeoutMs 10000
+      --maxTimeMS 10000
       --telemetry disabled
     environment:
       MDB_MCP_CONNECTION_STRING: ${MDB_MCP_CONNECTION_STRING:?defina MDB_MCP_CONNECTION_STRING}
     restart: unless-stopped
     # Sem "ports": acessivel apenas na rede interna do n8n (http://mongodb-mcp-logs-b1huk1-mongodb-mcp-logs-1:3000/mcp).
+    networks: [n8n]
+
+  # T-013 — MCP do investigador de cadastro: SEM --indexCheck (permite $lookup e filtros fora de indice),
+  # com limites de custo no lugar: --maxTimeMS (o MongoDB corta a operacao; o driver 3.3.0 ignora timeoutMS), teto de documentos e de bytes por resposta.
+  # Mesmo usuario/URI so leitura do servico acima. Logs continuam no servico com indexCheck.
+  mongodb-mcp-cadastro:
+    image: node:22-alpine
+    command: >
+      npx -y mongodb-mcp-server@${MDB_MCP_VERSION:?defina MDB_MCP_VERSION}
+      --transport http --httpHost 0.0.0.0 --httpPort 3000
+      --dangerousHostBinding
+      --readOnly
+      --disabledTools export,mongodb-logs,atlas,connect
+      --timeoutMs 5000
+      --maxTimeMS 5000
+      --maxDocumentsPerQuery 500
+      --maxBytesPerQuery 2097152
+      --telemetry disabled
+    environment:
+      MDB_MCP_CONNECTION_STRING: ${MDB_MCP_CONNECTION_STRING:?defina MDB_MCP_CONNECTION_STRING}
+    restart: unless-stopped
+    # Rede interna do n8n: http://mongodb-mcp-logs-b1huk1-mongodb-mcp-cadastro-1:3000/mcp
     networks: [n8n]
 networks:
   n8n:

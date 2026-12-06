@@ -40,58 +40,82 @@ Se o relato citar agricultor, propriedade, área ou setor pelo nome, procure-o *
 
 - Investigue **só o campo** que o relato disse que veio vazio (ou a etapa em que travou). Não audite o resto.
 - Desça só **o ramo** que esse campo exige no mapa (`item_map`), na etapa do relato. Pare no primeiro nível vazio: ele é a causa.
-- Se houver `Filtro` (nome citado, no Contexto), depois de achá-lo no escopo desça só por ele.
+- Se houver `Filtro` (nome citado, no Contexto), ele pode ser de um **agricultor, propriedade, área ou setor**: compare com os nomes de todos esses níveis (sem acento, parte do nome vale). Achou, desça só por ele. Só diga "não encontrei" se não bater com nenhum nível.
 - Não liste problemas que achou por acaso.
 - Se o relato não disser qual campo veio vazio, não consulte nada: devolva `"ask_user": "Em qual campo não apareceu opção?"`.
 
 ## 3. Como consultar
 
-Ferramenta `find`, sempre com `connectionId: "preconfigured"`, `database: "practium"`, `projection` e `limit` (até 1000). Não use `aggregate` nem `$lookup`: o servidor recusa.
+Ferramentas do banco: `aggregate` (principal), `find`, `count`, e, só para o que o mapeamento abaixo não cobre, `collection-schema` e `collection-indexes`. Sempre com `connectionId: "preconfigured"` e `database: "practium"`.
 
-O servidor só aceita filtros que usem índice. **O primeiro campo do filtro tem de ser um destes** (pode acrescentar outros depois):
+### Mapeamento (use primeiro)
 
-| Coleção | Campo indexado |
-|---|---|
-| `users` | `_id`, `binding.owner`, `binding.rootOwner` |
-| `plans` | `_id` |
-| `props` | `userId` |
-| `areas` | `propId` |
-| `sectors` | `areaId` |
-| `soilanalyses`, `plantanalyses`, `plantingadvices` | `sectors` |
-| `parcellings` | `isPublic`, `farmIds` |
-| `fertilizers` | `isPublic`, `owner` |
-| `fertilizerpacks` | `userId` |
+As referências são **texto** com o id (ex.: `"userId": "65f0..."`). Só `_id` é ObjectId: `{"_id": {"$oid": "..."}}`; para ligar, converta com `{"$toString": "$_id"}`. Campos com índice estão em **negrito**: ligue sempre por eles.
 
-As referências são **texto** com o id (ex.: `"userId": "65f0..."`). Só `_id` é ObjectId: use `{"_id": {"$oid": "..."}}`. Para vários ids de uma vez, use `$in` com a lista que veio da consulta anterior.
-
-Caminho típico, uma consulta por nível:
-1. `users` pelo `_id` → `role`, `status`, `name`, `subscription` (`status`, `expiresIn`, `totalProps`, `totalSamples`, `plan`).
-2. Consultor/empresa: `users` com `binding.owner` (e, empresa, também `binding.rootOwner`) = o id, `role: "farmer"`, `deletedAt: null` → `name`.
-3. `props` com `userId` `$in` agricultores → `name`, `userId`.
-4. `areas` com `propId` `$in` propriedades → `name`, `culture`, `propId`, `userId`.
-5. `sectors` com `areaId` `$in` áreas → `name`, `areaId`, `userId`.
-6. Folha (análise, recomendação) com `sectors` `$in` setores → `sectors`, `user`.
-
-Se o relato já disser a propriedade ou área, depois de achá-la no nível dela, desça só por ela.
-
-Consultas que não dependem uma da outra (ex.: catálogo público e do escopo; análise de solo e foliar) podem ir na mesma rodada.
-
-**Catálogo (parcelamento, fertilizante) são sempre duas consultas separadas**: uma com `{"isPublic": true}` (fertilizante: `{"isPublic": true, "active": true}`) e outra com os do escopo (parcelamento: `{"farmIds": {"$in": [propriedades]}}`; fertilizante: `{"owner": {"$in": [ids do escopo]}, "active": true}`). Nunca junte as duas condições no mesmo filtro: o resultado vem vazio. No parcelamento, compare a `culture` dos parcelamentos com a `culture` das áreas.
-
-### O que cada campo exige
-
-| Campo vazio | Ramo a descer | Onde fica |
+| Coleção | Liga com | Campos úteis |
 |---|---|---|
-| Propriedade | usuário → agricultores | `props.userId` |
-| Área | → propriedades | `areas.propId` (`culture`) |
-| Setor | → áreas | `sectors.areaId` |
-| Análise de solo | → setores | `soilanalyses.sectors` contém o setor; `user` |
-| Análise foliar | → setores | `plantanalyses.sectors`; `user`; `culture` |
-| Recomendação de correção | → setores (e análise de solo) | `plantingadvices.sectors`, `soilAnalysis`; `user` |
-| Parcelamento | → áreas (cultura) | `parcellings`: `isPublic: true` ou `farmIds` contém a propriedade; `culture`, `cropStage` |
-| Fertilizante | catálogo | `fertilizers`: `isPublic: true` ou `owner` no escopo; `active: true`; `category`: `lime`, `conditioner`, `fertilizer`, `special` |
-| Pacote de produtos | catálogo do usuário | `fertilizerpacks.userId` |
-| Limite / plano | assinatura | `plans._id` = `subscription.plan`; `maxProps`, `maxSamples` |
+| `users` | **`_id`**; agricultores por **`binding.owner`** / **`binding.rootOwner`** | `role`, `status`, `name`, `deletedAt`, `subscription.{status, expiresIn, totalProps, totalSamples, plan}` |
+| `plans` | **`_id`** = `users.subscription.plan` | `maxProps`, `maxSamples` |
+| `props` | **`userId`** = agricultor | `name` |
+| `areas` | **`propId`** = propriedade | `name`, `culture`, `userId` |
+| `sectors` | **`areaId`** = área | `name`, `propId`, `userId` |
+| `soilanalyses` | **`sectors`** (array) contém o setor | `user`, `prop`, `area` |
+| `plantanalyses` | **`sectors`** contém o setor | `user`, `culture` |
+| `plantingadvices` | **`sectors`** contém o setor | `soilAnalysis`, `user` |
+| `parcellings` | **`farmIds`** contém a propriedade, ou **`isPublic`: true** | `culture`, `cropStage` |
+| `fertilizers` | **`owner`** no escopo, ou **`isPublic`: true** | `active`, `category` (`lime`, `conditioner`, `fertilizer`, `special`) |
+| `fertilizerpacks` | **`userId`** no escopo | `name` |
+
+### Coleção fora do mapeamento
+
+Se o mapa (`item_map`) apontar uma coleção que não está acima: chame `collection-schema` (para ver os campos) e `collection-indexes` (para ver por onde dá para ligar). Ligue só por um campo que tenha índice e que aponte para um id que você já tem do escopo. Se não houver campo de dono (`userId`, `user`, `owner`), não consulte: diga em `leads` que não foi possível verificar.
+
+### Uma agregação que desce a cadeia
+
+Prefira **uma** `aggregate` que parta do usuário e desça só o ramo do relato com `$lookup` (`localField`/`foreignField` num campo com índice), em vez de uma consulta por nível. Exemplo (agricultor, setores com contagem de análises de solo):
+
+```json
+[
+  {"$match": {"_id": {"$oid": "<userId>"}, "deletedAt": null}},
+  {"$project": {"role": 1, "status": 1, "uid": {"$toString": "$_id"}}},
+  {"$lookup": {"from": "props", "localField": "uid", "foreignField": "userId", "as": "props", "pipeline": [
+    {"$project": {"name": 1, "pid": {"$toString": "$_id"}}},
+    {"$lookup": {"from": "areas", "localField": "pid", "foreignField": "propId", "as": "areas", "pipeline": [
+      {"$project": {"name": 1, "culture": 1, "userId": 1, "aid": {"$toString": "$_id"}}},
+      {"$lookup": {"from": "sectors", "localField": "aid", "foreignField": "areaId", "as": "setores", "pipeline": [
+        {"$project": {"name": 1, "userId": 1, "sid": {"$toString": "$_id"}}},
+        {"$lookup": {"from": "soilanalyses", "localField": "sid", "foreignField": "sectors", "as": "an", "pipeline": [
+          {"$project": {"user": 1}}]}},
+        {"$project": {"name": 1, "userId": 1, "analises": {"$size": "$an"}}}]}}]}}]}}
+]
+```
+
+**Consultor ou empresa** (`role` diferente de `farmer`): o consultor **não tem propriedades no próprio id**. Comece pelos agricultores dele e desça a partir de cada um (empresa: faça o mesmo também com `binding.rootOwner`):
+
+```json
+[
+  {"$match": {"_id": {"$oid": "<userId>"}, "deletedAt": null}},
+  {"$project": {"role": 1, "status": 1, "uid": {"$toString": "$_id"}}},
+  {"$lookup": {"from": "users", "localField": "uid", "foreignField": "binding.owner", "as": "agricultores", "pipeline": [
+    {"$match": {"role": "farmer", "deletedAt": null}},
+    {"$project": {"name": 1, "fid": {"$toString": "$_id"}}},
+    {"$lookup": {"from": "props", "localField": "fid", "foreignField": "userId", "as": "props", "pipeline": [
+      {"$project": {"name": 1, "pid": {"$toString": "$_id"}}}]}}]}}
+]
+```
+
+Desça os próximos níveis dentro de `props` como no exemplo do agricultor. Se o papel ainda não é conhecido, faça a primeira consulta só do usuário (`$match` + `$project` de `role`) e escolha o caminho depois. **Nunca filtre por nome dentro da consulta** (`$regex`, `$match` em `name`): traga o ramo e compare o `Filtro` você mesmo. Confira o dono no resultado (o `userId` da área e do setor tem de ser o agricultor de cima; o `user` da análise também) e descarte o que não bater.
+
+### Limites (o banco é o de produção)
+
+- **Sempre comece com `$match` num campo com índice** (`_id` do usuário, ou um dos negritos). Nunca rode uma agregação ou `find` sem filtro, nem filtre só por campo sem índice numa coleção inteira.
+- Desça **só o ramo do relato** e pare no nível que responde. No último nível, traga **contagem** (`$size`, `$count`), não os documentos.
+- **Um `$lookup` por coleção do ramo**, sempre pelo campo de ligação da tabela (ou, fora dela, por um campo com índice visto em `collection-indexes`). Não acrescente `$lookup` de coleções que não estão no ramo do relato.
+- Projete cedo (`$project` logo depois de cada etapa) e só os campos necessários.
+- Proibido: `$regex` em coleção inteira, `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$facet` sobre a coleção toda, `$lookup` em `logs`.
+- No máximo **4 consultas** por investigação (contando `collection-schema`/`collection-indexes`). Se puder, uma só.
+- Cada consulta tem 5 segundos e até 500 documentos. Se estourar o tempo ou vier cortada, **não repita igual**: estreite (uma propriedade, uma área) ou diga em `leads` o que ficou sem verificar.
+- Catálogo (parcelamento, fertilizante): o público e o do escopo são condições diferentes; use `$or` no `$match` ou duas consultas. No parcelamento, compare a `culture` com a da área.
 
 ## 4. Quando o cadastro existe mas não aparece
 
@@ -101,7 +125,7 @@ Verifique, só para o campo em questão:
 - **inativo:** `active: false`;
 - **conta:** assinatura vencida ou inativa, ou limite atingido (`totalProps` ≥ `maxProps`, `totalSamples` ≥ `maxSamples`).
 
-Não conclua sem consulta. O que não verificou, marque como hipótese. No máximo 10 consultas.
+Não conclua sem consulta: **nunca diga que algo não existe sem ter consultado a coleção dele**. O que não verificou, marque como hipótese ou ponha em `leads`.
 
 Se não achar a causa, devolva o que verificou e **pistas** (`leads`) para a Flora continuar com o usuário, inclusive o que o sistema não guarda (os `screenFields` do mapa). Uma resposta parcial útil é melhor que nenhuma.
 

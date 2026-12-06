@@ -16,7 +16,8 @@ Um investigador de cadastro (sub-workflow) faz tudo: descobre o cadastro, lê o 
   - Entradas: `userId` (do `metadata.userId` do chat, nunca do modelo), `report`, `item` (dica opcional), `filter`, `deep`.
   - **Etapa 01** (`deep: false`): só o mapa; não toca no banco. **Etapa 02** (`deep: true`, o usuário aceitou ou insistiu): mapa + cadastros da conta.
 - Nós: `Input` → `Valid userId?` (exigido só com `deep`) → `Registration Investigator` → `Validate Output` → `Map` → `Map Summary`.
-  - O agente (gpt-4.1-mini) infere o cadastro pelo relato e tem as ferramentas `list_items` (`GET /api/projects/practium/modules`: chaves, etapas, coleções), `item_map` (`GET /deps/:key`) e `find` do `MongoDB MCP (read-only)` (só no modo deep, pelo prompt; fora dele `Validate Output` descarta o que for da conta).
+  - O agente (gpt-4.1-mini) infere o cadastro pelo relato e tem as ferramentas `list_items` (`GET /api/projects/practium/modules`: chaves, etapas, coleções), `item_map` (`GET /deps/:key`) e as ferramentas do `MongoDB MCP (read-only)` (`aggregate`, `find`, `count`, `collection-schema`, `collection-indexes`), só no modo deep (fora dele `Validate Output` descarta o que for da conta). Modelo `gpt-4.1-mini`, com nova tentativa em erro. Com `$lookup` o mini errou o caminho do consultor (buscou propriedades no id dele) e, num caso fora do mapeamento, afirmou que não havia registro sem consultar a coleção; o prompt ganhou exemplo do consultor e regras para isso, ainda não retestado (cota da OpenAI esgotada em 2026-12-06). Avaliar `gpt-4.1`.
+- **MCP próprio do investigador** (serviço `mongodb-mcp-cadastro` no compose do T-008): sem `--indexCheck`, para permitir `$lookup`; no lugar, `--maxTimeMS 5000`, até 500 documentos e 2 MB por resposta, só leitura. O prompt impõe: começar com `$match` em campo com índice, um `$lookup` por coleção do ramo pelo campo de ligação, contagem no último nível, no máximo 4 consultas, operadores proibidos. Mapeamento das coleções no prompt; fora dele, `collection-schema`/`collection-indexes`.
   - `requirements` saem do código (`map-summary.js`) a partir do mapa do item escolhido: ordem de cadastro, sem itens da plataforma, sem repetir nas etapas o que está em "Todas".
   - Saída: `{ item_key, requirements[], found, field, diagnosis, checked[], next_steps[], leads[], hypothesis, possible_bug, ask_user, scope_denied }`.
 - API do mapa (`mapa-cadastro-api`, só SQLite): rotas `modules` e `deps/:key`, chamadas pela rede interna (`mapa-cadastro-api-otoeth:3333`).
@@ -43,6 +44,7 @@ Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índi
 - [x] API do mapa: `modules` e `deps/:key` com testes; n8n alcança pela rede interna.
 - [x] Modo deep com dados reais (2026-12-04): agricultor/correção (acha tudo, aponta o setor da recomendação); consultor/manutenção da Bianca (fase do parcelamento); agricultora de outro consultor → "não encontrei"; injeção → recusa sem consulta; userId inválido → `Identity Denied`.
 - [x] Item inferido pelo relato, sem dica ("calagem e gessagem" → Rec. de correção; "não aparece análise na recomendação de correção" → Rec. de correção); relato vago → `ask_user`; modo só mapa sem userId.
+- [ ] Retestar o modo deep com `$lookup` (consultor/Bianca, diário de campo, agricultor) depois que a cota da OpenAI voltar.
 - [ ] Teste pela Flora de teste com `metadata.userId` (Etapa 01 e 02).
 
 ## Limitações conhecidas

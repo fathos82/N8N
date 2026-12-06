@@ -9,9 +9,12 @@ Primeira entrega do T-008: subagente de investigação de logs do Practium (some
 | Peça | Arquivo | Papel |
 |---|---|---|
 | MCP HTTP | `docker-compose.yml`, `.env.example` | `mongodb-mcp-server` com `--readOnly --disabledTools export,mongodb-logs,atlas --indexCheck --maxTimeMS 10000 --telemetry disabled`, URI só via `MDB_MCP_CONNECTION_STRING` |
+| MCP do investigador de cadastro (T-013) | `docker-compose.yml`, serviço `mongodb-mcp-cadastro` | Mesmo usuário/URI só leitura, **sem `--indexCheck`** (permite `$lookup`), com `--maxTimeMS 5000`, `--maxDocumentsPerQuery 500`, `--maxBytesPerQuery 2097152`. Rede interna: `http://mongodb-mcp-logs-b1huk1-mongodb-mcp-cadastro-1:3000/mcp` |
 | Sub-workflow | `../workflows/T008-investigar-logs.json` | Entrada `problema` + `userId` → valida `userId` (24 hex, senão nega) → AI Agent com o prompt e **apenas** a tool `aggregate` do MCP → valida o JSON de saída (falha fechada, mascara e-mail) |
 
 ## Segurança
+
+- **Limite de tempo:** a versão 3.3.0 aceita `--timeoutMs`, mas o driver avisa que `timeoutMS` não tem efeito. Por isso os dois serviços também têm `--maxTimeMS` (o MongoDB corta a operação no servidor).
 
 - **Identidade:** o `userId` vem do fluxo (contexto autenticado da sessão) e é interpolado no system prompt; o modelo não tem parâmetro para escolhê-lo. `userId` ausente/inválido → resposta `escalar: true` sem consulta.
 - **Falha fechada:** erro do agente/MCP ou JSON inválido → `{"encontrado": false, "escalar": true, "motivo_escalar": "falha ao consultar logs"}`. Nunca diagnóstico inventado.
