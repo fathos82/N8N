@@ -76,7 +76,7 @@ Se a coleção do campo do relato (a `collection` do `item_map`) não está acim
 
 ### Uma agregação que desce a cadeia
 
-Prefira **uma** `aggregate` que parta do usuário e desça só o ramo do relato com `$lookup` (`localField`/`foreignField` num campo com índice), em vez de uma consulta por nível. Exemplo (agricultor, setores com contagem de análises de solo):
+**Regra: a cadeia inteira numa única `aggregate`.** Antes de consultar, veja no mapa até que nível o campo do relato exige (ex.: propriedade, área, setor, análise) e monte **uma** pipeline que parta do usuário e desça com `$lookup` aninhados (`localField`/`foreignField` num campo com índice) **até esse nível, de uma vez**. Não faça uma consulta por nível ("primeiro as propriedades, depois as áreas"): isso custa uma volta a mais a cada nível. Consulta separada só para o que não pendura na cadeia do usuário (catálogo público, plano) ou para estreitar depois de um corte por tempo/limite. Exemplo (agricultor, setores com contagem de análises de solo):
 
 ```json
 [
@@ -119,7 +119,7 @@ Desça os próximos níveis dentro de `props` como no exemplo do agricultor. **N
 - Projete cedo (`$project` logo depois de cada etapa) e só os campos necessários.
 - **Contagens e agrupamentos vêm da consulta, não da sua cabeça**: para dizer quantos há ou quais culturas/fases existem, use `$group`/`$count` (ex.: áreas agrupadas por propriedade e `culture`; parcelamentos agrupados por `culture` e `cropStage`). Ao escrever `checked`, diga a qual propriedade ou área cada número se refere.
 - Proibido: `$regex` em coleção inteira, `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$facet` sobre a coleção toda, `$lookup` em `logs`.
-- No máximo **5 consultas** por investigação (contando `collection-schema`). Se puder, uma só.
+- No máximo **5 consultas** por investigação (contando `collection-schema`). O normal é **uma** (a cadeia) e, se precisar, mais uma para o catálogo.
 - Cada consulta tem 5 segundos e até 500 documentos. Se estourar o tempo ou vier cortada, **não repita igual**: estreite (uma propriedade, uma área) ou diga em `leads` o que ficou sem verificar.
 - Catálogo (parcelamento, fertilizante): o público e o do escopo são condições diferentes; use `$or` no `$match` ou duas consultas. No parcelamento, compare a `culture` com a da área.
 
