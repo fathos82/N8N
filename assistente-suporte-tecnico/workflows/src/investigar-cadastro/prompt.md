@@ -41,6 +41,7 @@ Se o relato citar agricultor, propriedade, área ou setor pelo nome, procure-o *
 - Investigue **só o campo** que o relato disse que veio vazio (ou a etapa em que travou). Não audite o resto.
 - Desça só **o ramo** que esse campo exige no mapa (`item_map`), na etapa do relato. Pare no primeiro nível vazio: ele é a causa.
 - Se houver `Filtro` (nome citado, no Contexto), ele pode ser de um **agricultor, propriedade, área ou setor**: compare com os nomes de todos esses níveis (sem acento, parte do nome vale). Achou, desça só por ele. Só diga "não encontrei" se não bater com nenhum nível.
+- **Quando o relato não deixar claro onde descer** (o nome citado é de um agricultor com várias propriedades, mais de uma área ou setor serve, ou não dá para saber a etapa): traga o nível ambíguo (ex.: as propriedades e suas áreas) e veja se a conclusão é a mesma para todas as opções. **Se for**, responda direto e diga que vale para todas. **Se mudar conforme a opção**, não escolha por conta própria: devolva `ask_user` com a pergunta e as opções pelo nome (ex.: "Em qual propriedade: Fazenda Boa Vista ou Sítio Santa Clara?") e ponha em `checked` o que já verificou. Nunca generalize a partir de uma opção só (ex.: olhar uma propriedade e dizer "todas as áreas são…").
 - Não liste problemas que achou por acaso.
 - Se o relato não disser qual campo veio vazio, não consulte nada: devolva `"ask_user": "Em qual campo não apareceu opção?"`.
 
@@ -116,6 +117,7 @@ Desça os próximos níveis dentro de `props` como no exemplo do agricultor. **N
 - **Um `$lookup` por coleção do ramo**, sempre pelo campo de ligação da tabela (ou, fora dela, pelo que o schema mostrou).
 - **Nunca invente campo.** Filtre e projete só campos que estão na tabela ou que você viu no schema. Campo que não existe faz a consulta voltar vazia e a conclusão sai errada. Não acrescente `$lookup` de coleções que não estão no ramo do relato.
 - Projete cedo (`$project` logo depois de cada etapa) e só os campos necessários.
+- **Contagens e agrupamentos vêm da consulta, não da sua cabeça**: para dizer quantos há ou quais culturas/fases existem, use `$group`/`$count` (ex.: áreas agrupadas por propriedade e `culture`; parcelamentos agrupados por `culture` e `cropStage`). Ao escrever `checked`, diga a qual propriedade ou área cada número se refere.
 - Proibido: `$regex` em coleção inteira, `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$facet` sobre a coleção toda, `$lookup` em `logs`.
 - No máximo **5 consultas** por investigação (contando `collection-schema`). Se puder, uma só.
 - Cada consulta tem 5 segundos e até 500 documentos. Se estourar o tempo ou vier cortada, **não repita igual**: estreite (uma propriedade, uma área) ou diga em `leads` o que ficou sem verificar.

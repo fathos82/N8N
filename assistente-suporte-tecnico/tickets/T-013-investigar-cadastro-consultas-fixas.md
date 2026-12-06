@@ -45,7 +45,7 @@ Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índi
 - [x] Modo deep com dados reais (2026-12-04): agricultor/correção (acha tudo, aponta o setor da recomendação); consultor/manutenção da Bianca (fase do parcelamento); agricultora de outro consultor → "não encontrei"; injeção → recusa sem consulta; userId inválido → `Identity Denied`.
 - [x] Item inferido pelo relato, sem dica ("calagem e gessagem" → Rec. de correção; "não aparece análise na recomendação de correção" → Rec. de correção); relato vago → `ask_user`; modo só mapa sem userId.
 - [x] Modo deep com `$lookup` (2026-12-06, gpt-4.1): agricultor/correção (tudo existe → possível bug); consultor/Juliana (passa pelos agricultores, não encontra); diário de campo (acha a única rec. de manutenção, sem misturas — confirmado no banco); conta inexistente → recusada em código; modo só mapa sem userId.
-- [ ] Consultor/Bianca: acha os parcelamentos, mas olhou só uma das duas propriedades (afirmou "todas as áreas são arábica").
+- [x] Consultor/Bianca (2026-12-06): olhava só uma das duas propriedades e generalizava. Regra de ambiguidade: se a conclusão é a mesma para todas as opções, responde direto; se muda, devolve `ask_user` com as opções pelo nome. Contagens vêm de `$group`/`$count`. Retestado: considera as duas propriedades, sem números errados; com o sítio citado, responde só por ele (confirmado no banco).
 - [ ] Rodar `indices.mongosh.js` de novo (novos índices em `fertilizationplanadvices`, `foliarapplicationadvices`, `fielddiaryentries`).
 - [ ] Teste pela Flora de teste com `metadata.userId` (Etapa 01 e 02).
 
