@@ -1106,7 +1106,20 @@ const views = {
         "isPublic": {
          "$literal": false
         },
-        "name": 1
+        "name": 1,
+        "packIds": [
+         "$N",
+         "$P2O5",
+         "$K2O",
+         "$Ca",
+         "$Mg",
+         "$S",
+         "$B",
+         "$Cu",
+         "$Fe",
+         "$Mn",
+         "$Zn"
+        ]
        }
       }
      ]
@@ -1150,7 +1163,9 @@ const views = {
         "isPublic": 1,
         "name": "$commercialName",
         "category": 1,
-        "manufacturerId": "$manufacturer"
+        "manufacturerId": "$manufacturer",
+        "classes": "$class.class",
+        "activeIngredients": "$activeIngredients.name"
        }
       }
      ]
@@ -1218,6 +1233,50 @@ const views = {
     }
    },
    {
+    "$lookup": {
+     "from": "fertilizers",
+     "let": {
+      "ids": {
+       "$map": {
+        "input": {
+         "$ifNull": [
+          "$packIds",
+          []
+         ]
+        },
+        "in": {
+         "$convert": {
+          "input": "$$this",
+          "to": "objectId",
+          "onError": null,
+          "onNull": null
+         }
+        }
+       }
+      }
+     },
+     "pipeline": [
+      {
+       "$match": {
+        "$expr": {
+         "$in": [
+          "$_id",
+          "$$ids"
+         ]
+        }
+       }
+      },
+      {
+       "$project": {
+        "_id": 0,
+        "name": 1
+       }
+      }
+     ],
+     "as": "_pk"
+    }
+   },
+   {
     "$set": {
      "manufacturer": {
       "$ifNull": [
@@ -1226,12 +1285,26 @@ const views = {
        },
        "$manufacturerName"
       ]
+     },
+     "packItems": {
+      "$cond": [
+       {
+        "$eq": [
+         "$kind",
+         "pack"
+        ]
+       },
+       "$_pk.name",
+       "$$REMOVE"
+      ]
      }
     }
    },
    {
     "$unset": [
      "_m",
+     "_pk",
+     "packIds",
      "manufacturerId",
      "manufacturerName"
     ]
@@ -1371,6 +1444,180 @@ const views = {
    }
   ]
  ],
+ "v_area_parcellings": [
+  "areas",
+  [
+   {
+    "$project": {
+     "_id": 0,
+     "userId": 1,
+     "propertyId": "$propId",
+     "areaId": {
+      "$toString": "$_id"
+     },
+     "area": "$name",
+     "culture": 1
+    }
+   },
+   {
+    "$lookup": {
+     "from": "props",
+     "let": {
+      "id": {
+       "$convert": {
+        "input": "$propertyId",
+        "to": "objectId",
+        "onError": null,
+        "onNull": null
+       }
+      }
+     },
+     "pipeline": [
+      {
+       "$match": {
+        "$expr": {
+         "$eq": [
+          "$_id",
+          "$$id"
+         ]
+        }
+       }
+      },
+      {
+       "$project": {
+        "_id": 0,
+        "name": "$name"
+       }
+      }
+     ],
+     "as": "_p"
+    }
+   },
+   {
+    "$lookup": {
+     "from": "parcellings",
+     "let": {
+      "culture": "$culture",
+      "prop": "$propertyId"
+     },
+     "pipeline": [
+      {
+       "$match": {
+        "$expr": {
+         "$and": [
+          {
+           "$eq": [
+            "$culture",
+            "$$culture"
+           ]
+          },
+          {
+           "$or": [
+            {
+             "$eq": [
+              "$isPublic",
+              true
+             ]
+            },
+            {
+             "$in": [
+              "$$prop",
+              {
+               "$ifNull": [
+                "$farmIds",
+                []
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      },
+      {
+       "$project": {
+        "_id": 0,
+        "name": 1,
+        "cropStage": 1,
+        "isPublic": 1
+       }
+      }
+     ],
+     "as": "compatibleParcellings"
+    }
+   },
+   {
+    "$project": {
+     "userId": 1,
+     "property": {
+      "$first": "$_p.name"
+     },
+     "area": 1,
+     "culture": 1,
+     "compatibleTotal": {
+      "$size": "$compatibleParcellings"
+     },
+     "compatibleParcellings": 1
+    }
+   }
+  ]
+ ],
+ "v_support": [
+  "supporttickets",
+  [
+   {
+    "$project": {
+     "_id": 0,
+     "userId": "$user",
+     "subject": 1,
+     "status": 1,
+     "createdAt": 1,
+     "updatedAt": 1,
+     "messages": {
+      "$size": {
+       "$ifNull": [
+        "$messages",
+        []
+       ]
+      }
+     }
+    }
+   }
+  ]
+ ],
+ "v_consents": [
+  "consents",
+  [
+   {
+    "$project": {
+     "_id": 0,
+     "userId": 1,
+     "type": 1,
+     "status": 1,
+     "timestamp": 1,
+     "revokedAt": 1
+    }
+   }
+  ]
+ ],
+ "v_regions": [
+  "statereferences",
+  [
+   {
+    "$project": {
+     "_id": 0,
+     "isPublic": {
+      "$literal": true
+     },
+     "referenceCode": 1,
+     "stateCode": 1,
+     "description": 1
+    }
+   }
+  ]
+ ],
  "v_account": [
   "users",
   [
@@ -1462,7 +1709,7 @@ const views = {
   ]
  ]
 };
-const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}]];
+const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}],["supporttickets",{"user":1}],["consents",{"userId":1}],["parcellings",{"culture":1}]];
 
 for (const [col, key] of indexes) print(`índice ${col} ${JSON.stringify(key)} -> ${d.getCollection(col).createIndex(key)}`);
 

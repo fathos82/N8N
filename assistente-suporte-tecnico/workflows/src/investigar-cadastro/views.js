@@ -135,22 +135,28 @@ const views = {
       { $project: { _id: 0, kind: { $literal: 'manufacturer' }, itemId: { $toString: '$_id' }, userId: '$user', isPublic: 1, name: '$tradingName' } },
     ] } },
     { $unionWith: { coll: 'fertilizerpacks', pipeline: [
-      { $project: { _id: 0, kind: { $literal: 'pack' }, itemId: { $toString: '$_id' }, userId: 1, isPublic: { $literal: false }, name: 1 } },
+      { $project: { _id: 0, kind: { $literal: 'pack' }, itemId: { $toString: '$_id' }, userId: 1, isPublic: { $literal: false }, name: 1,
+        packIds: ['$N', '$P2O5', '$K2O', '$Ca', '$Mg', '$S', '$B', '$Cu', '$Fe', '$Mn', '$Zn'] } },
     ] } },
     { $unionWith: { coll: 'cultures', pipeline: [
       { $project: { _id: 0, kind: { $literal: 'culture' }, itemId: { $toString: '$_id' }, userId: 1, isPublic: 1, name: 1 } },
     ] } },
     { $unionWith: { coll: 'agriculturaldefensives', pipeline: [
       { $project: { _id: 0, kind: { $literal: 'defensive' }, itemId: { $toString: '$_id' }, userId: 1, isPublic: 1,
-        name: '$commercialName', category: 1, manufacturerId: '$manufacturer' } },
+        name: '$commercialName', category: 1, manufacturerId: '$manufacturer',
+        classes: '$class.class', activeIngredients: '$activeIngredients.name' } },
     ] } },
     { $unionWith: { coll: 'requestproducts', pipeline: [
       { $project: { _id: 0, kind: { $literal: 'productRequest' }, itemId: { $toString: '$_id' }, userId: 1, isPublic: { $literal: false },
         name: 1, category: 1, status: 1, manufacturerName: '$manufacturer', createdAt: 1 } },
     ] } },
     nameById('manufacturers', 'manufacturerId', '_m', 'tradingName'),
-    { $set: { manufacturer: { $ifNull: [{ $first: '$_m.name' }, '$manufacturerName'] } } },
-    { $unset: ['_m', 'manufacturerId', 'manufacturerName'] },
+    namesByIds('fertilizers', 'packIds', '_pk'),
+    { $set: {
+      manufacturer: { $ifNull: [{ $first: '$_m.name' }, '$manufacturerName'] },
+      packItems: { $cond: [{ $eq: ['$kind', 'pack'] }, '$_pk.name', '$$REMOVE'] },
+    } },
+    { $unset: ['_m', '_pk', 'packIds', 'manufacturerId', 'manufacturerName'] },
   ]],
 
   // Uma linha por tarefa do diário de campo. Parte de `sectors` (dono em texto) para o filtro por
@@ -170,6 +176,43 @@ const views = {
       entryId: '$e.entryId', title: '$e.title', entryType: '$e.entryType', category: '$e.category',
       taskStatus: '$e.taskStatus', scheduledDate: '$e.scheduledDate', origin: '$e.origin', plan: '$e.plan', createdAt: '$e.createdAt',
     } },
+  ]],
+
+  // Uma linha por área, já cruzada com os parcelamentos que servem para ela (mesma cultura e
+  // público ou vinculado à propriedade). Responde "não aparece parcelamento".
+  v_area_parcellings: ['areas', [
+    { $project: { _id: 0, userId: 1, propertyId: '$propId', areaId: { $toString: '$_id' }, area: '$name', culture: 1 } },
+    nameById('props', 'propertyId', '_p'),
+    { $lookup: {
+      from: 'parcellings',
+      let: { culture: '$culture', prop: '$propertyId' },
+      pipeline: [
+        { $match: { $expr: { $and: [
+          { $eq: ['$culture', '$$culture'] },
+          { $or: [{ $eq: ['$isPublic', true] }, { $in: ['$$prop', { $ifNull: ['$farmIds', []] }] }] },
+        ] } } },
+        { $project: { _id: 0, name: 1, cropStage: 1, isPublic: 1 } },
+      ],
+      as: 'compatibleParcellings',
+    } },
+    { $project: { userId: 1, property: { $first: '$_p.name' }, area: 1, culture: 1,
+      compatibleTotal: { $size: '$compatibleParcellings' }, compatibleParcellings: 1 } },
+  ]],
+
+  // Uma linha por chamado de suporte (sem o conteúdo das mensagens).
+  v_support: ['supporttickets', [
+    { $project: { _id: 0, userId: '$user', subject: 1, status: 1, createdAt: 1, updatedAt: 1,
+      messages: { $size: { $ifNull: ['$messages', []] } } } },
+  ]],
+
+  // Uma linha por aceite de termos (sem IP nem navegador).
+  v_consents: ['consents', [
+    { $project: { _id: 0, userId: 1, type: 1, status: 1, timestamp: 1, revokedAt: 1 } },
+  ]],
+
+  // Referências regionais da plataforma (iguais para todos).
+  v_regions: ['statereferences', [
+    { $project: { _id: 0, isPublic: { $literal: true }, referenceCode: 1, stateCode: 1, description: 1 } },
   ]],
 
   // Uma linha por usuário (agricultor, consultor, empresa): assinatura, limites e uso. Sem dados pessoais.
@@ -195,6 +238,7 @@ const indexes = [
   ['manufacturers', { user: 1 }], ['manufacturers', { isPublic: 1 }],
   ['cultures', { userId: 1 }], ['agriculturaldefensives', { userId: 1 }], ['agriculturaldefensives', { isPublic: 1 }],
   ['requestproducts', { userId: 1 }],
+  ['supporttickets', { user: 1 }], ['consents', { userId: 1 }], ['parcellings', { culture: 1 }],
 ];
 
 module.exports = { views, indexes };
