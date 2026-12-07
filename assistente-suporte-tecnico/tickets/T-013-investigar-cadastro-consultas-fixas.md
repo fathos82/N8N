@@ -56,3 +56,9 @@ Se o backend do Practium rodar `syncIndexes()` do Mongoose, declarar esses índi
 - `metadata.userId` ainda vem do front sem assinatura (mesmo risco do T-008): antes de produção, trocar por token validado no servidor.
 - O servidor MCP limita documentos por consulta (`config.maxDocumentsPerQuery`); contas de consultor muito grandes podem ter a lista cortada.
 - A Flora de teste usa um `userId` fixo de fallback em `extractSessionId1`; o `investigar_cadastro` não usa esse nó de propósito.
+
+## Classificador e escopo em código (2026-12-07)
+
+- `Classify Report` (Text Classifier, gpt-4.1-mini) identifica o cadastro pelo formulário que o usuário tentava usar; 12 categorias + `other` (erro do classificador também vai para `other`). `Mapping` injeta no prompt só as coleções daquele cadastro; `other` recebe o mapeamento completo e o agente descobre com `list_items`/schema. Bateria de 20 relatos: 20/20 (entrada `classifyOnly` testa só o classificador).
+- `Scope Farmers` + `Scope`: para consultor/empresa, os agricultores do escopo (id e nome) são buscados em código e o nome citado é casado por palavra inteira; o agente começa a cadeia em `props` com `userId $in` esses ids. Corrigiu os erros recorrentes no caminho do consultor (`$toString` sem `$`, id de propriedade usado como id de área, uma propriedade só).
+- Testes com dados reais (conferidos no banco): consultor/Bianca parcelamento, consultor/Ana setor na análise, consultor sem filtro (8 propriedades, todos os setores com análise), consultor/Juliana fora do escopo, agricultor/fazenda.
