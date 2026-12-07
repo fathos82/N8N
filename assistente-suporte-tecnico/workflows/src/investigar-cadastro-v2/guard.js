@@ -26,10 +26,12 @@ const fail = (reason) => [{ json: { ok: false, reason } }];
 const cat = $('Mapping').first().json.category;
 const allowed = VIEWS_BY_CAT[cat] ?? ALL;
 
-let q;
-try {
-  q = JSON.parse(String($json.text ?? $json.output ?? '').replace(/^```(?:json)?\s*|\s*```$/g, ''));
-} catch (e) { return fail('montador não devolveu JSON'); }
+// Com resposta em JSON, o LLM Chain já entrega o objeto solto no item; sem isso, vem texto em `text`.
+let q = $json.view ? $json : null;
+if (!q) {
+  try { q = JSON.parse(String($json.text ?? $json.output ?? '').replace(/^```(?:json)?\s*|\s*```$/g, '')); }
+  catch (e) { return fail('montador não devolveu JSON'); }
+}
 if (!q || typeof q !== 'object') return fail('montador não devolveu objeto');
 if (!allowed.includes(q.view)) return fail(`view ${q.view} fora das permitidas para ${cat}`);
 

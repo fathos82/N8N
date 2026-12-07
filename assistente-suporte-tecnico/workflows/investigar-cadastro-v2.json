@@ -645,13 +645,13 @@
     {
       "id": "v2-map-brief",
       "name": "Map Brief",
+      "notes": "Why Code: resume o mapa por etapa em texto curto.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1024,
         -528
       ],
-      "notes": "Why Code: resume o mapa por etapa em texto curto.",
       "parameters": {
         "jsCode": "// Why Code: resume o mapa do cadastro (HTTP /deps) em texto curto, por etapa, para o montador e o formatador.\n// Mesma regra do Map Summary: sem itens da plataforma/catálogo que o usuário não cadastra; maior profundidade primeiro.\nconst SKIP = new Set(['plano', 'hier', 'grupo', 'cons', 'fab']);\nconst m = $('Map').first().json || {};\nconst steps = new Map();\nfor (const [rows, kind] of [[m.requires, 'exige'], [m.optional, 'usa se existir']]) {\n  for (const r of rows || []) {\n    if (SKIP.has(r.key)) continue;\n    if (!steps.has(r.step)) steps.set(r.step, { exige: new Map(), 'usa se existir': new Map() });\n    const b = steps.get(r.step)[kind];\n    b.set(r.name, Math.max(b.get(r.name) ?? 0, r.depth));\n  }\n}\nconst names = (b) => [...b].sort((x, y) => y[1] - x[1]).map(([n]) => n);\nconst lines = [...steps].map(([step, b]) => {\n  const parts = [];\n  if (b.exige.size) parts.push(`exige ${names(b.exige).join(', ')}`);\n  if (b['usa se existir'].size) parts.push(`usa se existir ${names(b['usa se existir']).join(', ')}`);\n  return `- ${step}: ${parts.join('; ')}`;\n});\nconst item = m.item?.name ? `${m.item.name}${m.item.steps?.length ? ` (etapas: ${m.item.steps.map((s) => s.name).join(', ')})` : ''}` : 'não identificado';\nreturn [{ json: { item, brief: lines.length ? lines.join('\\n') : '- sem pré-requisitos no mapa' } }];\n"
       }
@@ -693,13 +693,13 @@
     {
       "id": "v2-map-only",
       "name": "Map Only",
+      "notes": "Why Code: modo só mapa, sem modelo.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1456,
         -304
       ],
-      "notes": "Why Code: modo só mapa, sem modelo.",
       "parameters": {
         "jsCode": "// Why Code: modo só mapa (deep = false): não consulta a conta nem chama modelo; o Validate Output\n// e o Map Summary montam a saída com os requisitos do mapa.\nconst cat = $('Mapping').first().json.category;\nreturn [{ json: { text: JSON.stringify({ item_key: cat === 'other' ? null : cat, found: cat !== 'other', field: null,\n  diagnosis: null, checked: [], next_steps: [], leads: [], hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false }) } }];\n"
       }
@@ -709,14 +709,14 @@
       "name": "Query Builder",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
       "position": [
         1456,
         -720
       ],
-      "onError": "continueErrorOutput",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "parameters": {
         "promptType": "define",
         "text": "=## Contexto\n\n- Hoje: {{ $now.toFormat('yyyy-MM-dd') }}\n- Cadastro (classificador): {{ $('Mapping').first().json.category }} — {{ $('Map Brief').first().json.item }}\n- Views permitidas: {{ ({prop:'v_properties, v_account',area:'v_areas, v_properties, v_account',setor:'v_sectors, v_areas',solo:'v_sectors, v_analyses, v_account',folan:'v_sectors, v_analyses, v_account',corr:'v_catalog, v_sectors, v_analyses, v_advices',manut:'v_parcellings, v_catalog, v_sectors, v_advices, v_analyses, v_areas',parc:'v_parcellings, v_areas',folrec:'v_catalog, v_sectors, v_advices, v_analyses',fert:'v_catalog',pack:'v_catalog',diario:'v_diary, v_sectors, v_advices'})[$('Mapping').first().json.category] || 'todas' }}\n- O que o cadastro exige, por etapa:\n{{ $('Map Brief').first().json.brief }}\n- Nome citado pelo usuário: {{ $('Input').first().json.filter || 'nenhum' }}\n- Relato: {{ $('Input').first().json.report }}\n",
@@ -740,12 +740,6 @@
         1456,
         -500
       ],
-      "credentials": {
-        "openAiApi": {
-          "id": "0LtvSfR1BUp6aWpc",
-          "name": "OpenAi account"
-        }
-      },
       "parameters": {
         "model": {
           "__rl": true,
@@ -757,20 +751,26 @@
           "temperature": 0,
           "responseFormat": "json_object"
         }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "0LtvSfR1BUp6aWpc",
+          "name": "OpenAi account"
+        }
       }
     },
     {
       "id": "v2-guard",
       "name": "Guard",
+      "notes": "Why Code: trava determinística: views permitidas, operadores, escopo injetado em código.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1760,
         -720
       ],
-      "notes": "Why Code: trava determinística: views permitidas, operadores, escopo injetado em código.",
       "parameters": {
-        "jsCode": "// Why Code: trava determinística entre o montador (LLM) e o banco. Valida a consulta proposta, impõe o escopo\n// em código (o modelo nunca escreve ids) e monta UMA pipeline de aggregate para o MCP.\n// Saída: { ok: true, args } para o nó Run Query, ou { ok: false, reason }.\nconst VIEWS_BY_CAT = {\n  prop: ['v_properties', 'v_account'],\n  area: ['v_areas', 'v_properties', 'v_account'],\n  setor: ['v_sectors', 'v_areas'],\n  solo: ['v_sectors', 'v_analyses', 'v_account'],\n  folan: ['v_sectors', 'v_analyses', 'v_account'],\n  corr: ['v_catalog', 'v_sectors', 'v_analyses', 'v_advices'],\n  manut: ['v_parcellings', 'v_catalog', 'v_sectors', 'v_advices', 'v_analyses', 'v_areas'],\n  parc: ['v_parcellings', 'v_areas'],\n  folrec: ['v_catalog', 'v_sectors', 'v_advices', 'v_analyses'],\n  fert: ['v_catalog'],\n  pack: ['v_catalog'],\n  diario: ['v_diary', 'v_sectors', 'v_advices'],\n};\nconst ALL = ['v_properties', 'v_areas', 'v_sectors', 'v_analyses', 'v_advices', 'v_parcellings', 'v_catalog', 'v_diary', 'v_account'];\nconst PUBLIC = new Set(['v_catalog', 'v_parcellings']); // têm itens da plataforma (isPublic)\nconst OWN = new Set(['v_catalog', 'v_account']); // o próprio usuário da sessão também pode ser dono (consultor com fabricante, conta)\nconst STAGES = new Set(['$match', '$group', '$sort', '$project', '$count', '$limit', '$unwind', '$addFields', '$set']);\nconst BANNED = new Set(['$lookup', '$unionWith', '$graphLookup', '$where', '$function', '$accumulator', '$out', '$merge', '$facet']);\nconst MAX_LIST = 30;\n\nconst fail = (reason) => [{ json: { ok: false, reason } }];\nconst cat = $('Mapping').first().json.category;\nconst allowed = VIEWS_BY_CAT[cat] ?? ALL;\n\nlet q;\ntry {\n  q = JSON.parse(String($json.text ?? $json.output ?? '').replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n} catch (e) { return fail('montador não devolveu JSON'); }\nif (!q || typeof q !== 'object') return fail('montador não devolveu objeto');\nif (!allowed.includes(q.view)) return fail(`view ${q.view} fora das permitidas para ${cat}`);\n\n// Nenhum operador proibido em lugar nenhum da proposta.\nconst walk = (v) => {\n  if (Array.isArray(v)) return v.every(walk);\n  if (v && typeof v === 'object') return Object.entries(v).every(([k, x]) => !BANNED.has(k) && walk(x));\n  return true;\n};\nif (!walk(q)) return fail('operador proibido na consulta');\n\nconst match = q.match && typeof q.match === 'object' && !Array.isArray(q.match) ? q.match : {};\nconst stages = Array.isArray(q.stages) ? q.stages : [];\nfor (const s of stages) {\n  const keys = s && typeof s === 'object' ? Object.keys(s) : [];\n  if (keys.length !== 1 || !STAGES.has(keys[0])) return fail(`estágio não permitido: ${keys.join(',') || typeof s}`);\n}\n\n// Escopo em código: agricultores que batem com o filtro; sem filtro (ou nome que não é de agricultor), todos.\nconst uid = String($('Input').first().json.userId);\nconst scope = $('Scope').first().json;\nconst farmers = (scope.matched?.length ? scope.matched : scope.farmers ?? []).map((f) => f.id);\nif (!farmers.length && !OWN.has(q.view)) return fail('nenhum agricultor no escopo');\nconst owners = OWN.has(q.view) ? [...new Set([...farmers, uid])] : farmers;\nconst scopeMatch = PUBLIC.has(q.view)\n  ? { $or: [{ isPublic: true }, { userId: { $in: owners } }, ...(q.view === 'v_parcellings' ? [{ bindingUserIds: { $in: owners } }] : [])] }\n  : { userId: { $in: owners } };\n\n// O filtro do modelo entra AND com o escopo: ele só pode estreitar, nunca alargar.\nconst pipeline = [{ $match: Object.keys(match).length ? { $and: [scopeMatch, match] } : scopeMatch }];\nconst aggregating = stages.some((s) => '$group' in s || '$count' in s);\nif (aggregating) {\n  pipeline.push(...stages, { $limit: 100 });\n} else {\n  const fields = Array.isArray(q.fields) ? q.fields.filter((f) => typeof f === 'string' && /^[A-Za-z.]{1,40}$/.test(f)) : [];\n  const proj = fields.length ? Object.fromEntries([['_id', 0], ...fields.map((f) => [f, 1])]) : { _id: 0, userId: 0 };\n  const limit = Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);\n  pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }] } });\n}\nreturn [{ json: { ok: true, view: q.view, purpose: String(q.purpose ?? '').slice(0, 200), args: {\n  connectionId: 'preconfigured', database: 'practium', collection: q.view, pipeline,\n} } }];\n"
+        "jsCode": "// Why Code: trava determinística entre o montador (LLM) e o banco. Valida a consulta proposta, impõe o escopo\n// em código (o modelo nunca escreve ids) e monta UMA pipeline de aggregate para o MCP.\n// Saída: { ok: true, args } para o nó Run Query, ou { ok: false, reason }.\nconst VIEWS_BY_CAT = {\n  prop: ['v_properties', 'v_account'],\n  area: ['v_areas', 'v_properties', 'v_account'],\n  setor: ['v_sectors', 'v_areas'],\n  solo: ['v_sectors', 'v_analyses', 'v_account'],\n  folan: ['v_sectors', 'v_analyses', 'v_account'],\n  corr: ['v_catalog', 'v_sectors', 'v_analyses', 'v_advices'],\n  manut: ['v_parcellings', 'v_catalog', 'v_sectors', 'v_advices', 'v_analyses', 'v_areas'],\n  parc: ['v_parcellings', 'v_areas'],\n  folrec: ['v_catalog', 'v_sectors', 'v_advices', 'v_analyses'],\n  fert: ['v_catalog'],\n  pack: ['v_catalog'],\n  diario: ['v_diary', 'v_sectors', 'v_advices'],\n};\nconst ALL = ['v_properties', 'v_areas', 'v_sectors', 'v_analyses', 'v_advices', 'v_parcellings', 'v_catalog', 'v_diary', 'v_account'];\nconst PUBLIC = new Set(['v_catalog', 'v_parcellings']); // têm itens da plataforma (isPublic)\nconst OWN = new Set(['v_catalog', 'v_account']); // o próprio usuário da sessão também pode ser dono (consultor com fabricante, conta)\nconst STAGES = new Set(['$match', '$group', '$sort', '$project', '$count', '$limit', '$unwind', '$addFields', '$set']);\nconst BANNED = new Set(['$lookup', '$unionWith', '$graphLookup', '$where', '$function', '$accumulator', '$out', '$merge', '$facet']);\nconst MAX_LIST = 30;\n\nconst fail = (reason) => [{ json: { ok: false, reason } }];\nconst cat = $('Mapping').first().json.category;\nconst allowed = VIEWS_BY_CAT[cat] ?? ALL;\n\n// Com resposta em JSON, o LLM Chain já entrega o objeto solto no item; sem isso, vem texto em `text`.\nlet q = $json.view ? $json : null;\nif (!q) {\n  try { q = JSON.parse(String($json.text ?? $json.output ?? '').replace(/^```(?:json)?\\s*|\\s*```$/g, '')); }\n  catch (e) { return fail('montador não devolveu JSON'); }\n}\nif (!q || typeof q !== 'object') return fail('montador não devolveu objeto');\nif (!allowed.includes(q.view)) return fail(`view ${q.view} fora das permitidas para ${cat}`);\n\n// Nenhum operador proibido em lugar nenhum da proposta.\nconst walk = (v) => {\n  if (Array.isArray(v)) return v.every(walk);\n  if (v && typeof v === 'object') return Object.entries(v).every(([k, x]) => !BANNED.has(k) && walk(x));\n  return true;\n};\nif (!walk(q)) return fail('operador proibido na consulta');\n\nconst match = q.match && typeof q.match === 'object' && !Array.isArray(q.match) ? q.match : {};\nconst stages = Array.isArray(q.stages) ? q.stages : [];\nfor (const s of stages) {\n  const keys = s && typeof s === 'object' ? Object.keys(s) : [];\n  if (keys.length !== 1 || !STAGES.has(keys[0])) return fail(`estágio não permitido: ${keys.join(',') || typeof s}`);\n}\n\n// Escopo em código: agricultores que batem com o filtro; sem filtro (ou nome que não é de agricultor), todos.\nconst uid = String($('Input').first().json.userId);\nconst scope = $('Scope').first().json;\nconst farmers = (scope.matched?.length ? scope.matched : scope.farmers ?? []).map((f) => f.id);\nif (!farmers.length && !OWN.has(q.view)) return fail('nenhum agricultor no escopo');\nconst owners = OWN.has(q.view) ? [...new Set([...farmers, uid])] : farmers;\nconst scopeMatch = PUBLIC.has(q.view)\n  ? { $or: [{ isPublic: true }, { userId: { $in: owners } }, ...(q.view === 'v_parcellings' ? [{ bindingUserIds: { $in: owners } }] : [])] }\n  : { userId: { $in: owners } };\n\n// O filtro do modelo entra AND com o escopo: ele só pode estreitar, nunca alargar.\nconst pipeline = [{ $match: Object.keys(match).length ? { $and: [scopeMatch, match] } : scopeMatch }];\nconst aggregating = stages.some((s) => '$group' in s || '$count' in s);\nif (aggregating) {\n  pipeline.push(...stages, { $limit: 100 });\n} else {\n  const fields = Array.isArray(q.fields) ? q.fields.filter((f) => typeof f === 'string' && /^[A-Za-z.]{1,40}$/.test(f)) : [];\n  const proj = fields.length ? Object.fromEntries([['_id', 0], ...fields.map((f) => [f, 1])]) : { _id: 0, userId: 0 };\n  const limit = Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);\n  pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }] } });\n}\nreturn [{ json: { ok: true, view: q.view, purpose: String(q.purpose ?? '').slice(0, 200), args: {\n  connectionId: 'preconfigured', database: 'practium', collection: q.view, pipeline,\n} } }];\n"
       }
     },
     {
@@ -837,14 +837,14 @@
       "name": "Formatter",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
       "position": [
         2416,
         -736
       ],
-      "onError": "continueErrorOutput",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "parameters": {
         "promptType": "define",
         "text": "=## Contexto\n\n- Hoje: {{ $now.toFormat('yyyy-MM-dd') }}\n- Cadastro: {{ $('Mapping').first().json.category }} — {{ $('Map Brief').first().json.item }}\n- O que o cadastro exige, por etapa:\n{{ $('Map Brief').first().json.brief }}\n- Papel do usuário: {{ $('Role Check').first().json.role }}\n- Agricultores do escopo: {{ $('Scope').first().json.farmers.map(f => f.name).join(', ') }}\n- Agricultores que batem com o nome citado: {{ $('Scope').first().json.matched.map(f => f.name).join(', ') || 'nenhum' }}\n- Nome citado: {{ $('Input').first().json.filter || 'nenhum' }}\n- Relato: {{ $('Input').first().json.report }}\n- Consulta executada: {{ $('Guard').first().json.purpose }} (em {{ $('Guard').first().json.view }})\n- Resultado:\n{{ JSON.stringify($json.structuredContent ?? $json.content ?? $json.error ?? $json).slice(0, 8000) }}\n",
@@ -868,12 +868,6 @@
         2416,
         -516
       ],
-      "credentials": {
-        "openAiApi": {
-          "id": "0LtvSfR1BUp6aWpc",
-          "name": "OpenAi account"
-        }
-      },
       "parameters": {
         "model": {
           "__rl": true,
@@ -885,20 +879,26 @@
           "temperature": 0,
           "responseFormat": "json_object"
         }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "0LtvSfR1BUp6aWpc",
+          "name": "OpenAi account"
+        }
       }
     },
     {
       "id": "v2-validate-output",
       "name": "Validate Output",
+      "notes": "Why Code: parse do JSON do formatador + falha fechada + remoção de e-mails e ids.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         2720,
         -528
       ],
-      "notes": "Why Code: parse do JSON do formatador + falha fechada + remoção de e-mails e ids.",
       "parameters": {
-        "jsCode": "// Why Code: parse do JSON do formatador (v2) + falha fechada (saída sempre no contrato) + remoção de e-mails e ids.\nconst scrub = (v) => typeof v === 'string'\n  ? v.replace(/[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+/g, '[email]').replace(/\\b[0-9a-f]{24}\\b/g, '[id]')\n  : v;\nconst fail = (msg) => ({ json: { found: false, field: null, item_key: null, diagnosis: msg, checked: [], next_steps: [], leads: [],\n  hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false, error: true } });\nconst raw = String($json.text ?? $json.output ?? '');\nlet o;\ntry { o = JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }\nif (typeof o !== 'object' || o === null) return [fail('Não foi possível consultar o cadastro agora.')];\nif (o.scope_denied === true) {\n  if (typeof o.found !== 'boolean') o.found = false;\n  o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';\n}\nif (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];\nconst checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({\n  item: scrub(c?.item), found: c?.found === true, detail: scrub(c?.detail ?? null) })) : [];\n// Fora do modo de investigação não há nada da conta do usuário.\nconst deep = $('Input').first().json.deep === true || $('Input').first().json.deep === 'true';\n// A chave vem do classificador (código), não do modelo; `other` não tem chave.\nconst cat = $('Mapping').first().json.category;\nconst key = cat && cat !== 'other' ? cat : (/^[a-z][a-z0-9_]{0,40}$/.test(String(o.item_key ?? '')) ? o.item_key : null);\n// Modo só mapa: o que importa são os requirements (calculados em código); o texto livre do agente sai.\nif (!deep) { o.scope_denied = false; o.possible_bug = null; o.leads = []; o.hypothesis = false; o.found = !!key; o.diagnosis = null; o.next_steps = []; }\nreturn [{ json: {\n  item_key: key,\n  found: o.found,\n  field: scrub(o.field ?? null),\n  diagnosis: scrub(o.diagnosis ?? null),\n  checked: deep ? checked : [],\n  next_steps: Array.isArray(o.next_steps) ? o.next_steps.slice(0, 5).map(scrub) : [],\n  leads: Array.isArray(o.leads) ? o.leads.slice(0, 5).map(scrub) : [],\n  hypothesis: o.hypothesis === true,\n  possible_bug: scrub(o.possible_bug ?? null),\n  ask_user: scrub(o.ask_user ?? null),\n  scope_denied: o.scope_denied === true,\n} }];\n"
+        "jsCode": "// Why Code: parse do JSON do formatador (v2) + falha fechada (saída sempre no contrato) + remoção de e-mails e ids.\nconst scrub = (v) => typeof v === 'string'\n  ? v.replace(/[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+/g, '[email]').replace(/\\b[0-9a-f]{24}\\b/g, '[id]')\n  : v;\nconst fail = (msg) => ({ json: { found: false, field: null, item_key: null, diagnosis: msg, checked: [], next_steps: [], leads: [],\n  hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false, error: true } });\n// Com resposta em JSON, o LLM Chain já entrega o objeto solto no item; o modo só mapa manda texto em `text`.\nlet o = typeof $json.found === 'boolean' || $json.scope_denied === true ? $json : null;\nif (!o) {\n  const raw = String($json.text ?? $json.output ?? '');\n  try { o = JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }\n}\nif (typeof o !== 'object' || o === null) return [fail('Não foi possível consultar o cadastro agora.')];\nif (o.scope_denied === true) {\n  if (typeof o.found !== 'boolean') o.found = false;\n  o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';\n}\nif (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];\nconst checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({\n  item: scrub(c?.item), found: c?.found === true, detail: scrub(c?.detail ?? null) })) : [];\n// Fora do modo de investigação não há nada da conta do usuário.\nconst deep = $('Input').first().json.deep === true || $('Input').first().json.deep === 'true';\n// A chave vem do classificador (código), não do modelo; `other` não tem chave.\nconst cat = $('Mapping').first().json.category;\nconst key = cat && cat !== 'other' ? cat : (/^[a-z][a-z0-9_]{0,40}$/.test(String(o.item_key ?? '')) ? o.item_key : null);\n// Modo só mapa: o que importa são os requirements (calculados em código); o texto livre do agente sai.\nif (!deep) { o.scope_denied = false; o.possible_bug = null; o.leads = []; o.hypothesis = false; o.found = !!key; o.diagnosis = null; o.next_steps = []; }\nreturn [{ json: {\n  item_key: key,\n  found: o.found,\n  field: scrub(o.field ?? null),\n  diagnosis: scrub(o.diagnosis ?? null),\n  checked: deep ? checked : [],\n  next_steps: Array.isArray(o.next_steps) ? o.next_steps.slice(0, 5).map(scrub) : [],\n  leads: Array.isArray(o.leads) ? o.leads.slice(0, 5).map(scrub) : [],\n  hypothesis: o.hypothesis === true,\n  possible_bug: scrub(o.possible_bug ?? null),\n  ask_user: scrub(o.ask_user ?? null),\n  scope_denied: o.scope_denied === true,\n} }];\n"
       }
     }
   ],

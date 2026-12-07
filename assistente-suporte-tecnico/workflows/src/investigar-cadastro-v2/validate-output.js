@@ -4,9 +4,12 @@ const scrub = (v) => typeof v === 'string'
   : v;
 const fail = (msg) => ({ json: { found: false, field: null, item_key: null, diagnosis: msg, checked: [], next_steps: [], leads: [],
   hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false, error: true } });
-const raw = String($json.text ?? $json.output ?? '');
-let o;
-try { o = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }
+// Com resposta em JSON, o LLM Chain já entrega o objeto solto no item; o modo só mapa manda texto em `text`.
+let o = typeof $json.found === 'boolean' || $json.scope_denied === true ? $json : null;
+if (!o) {
+  const raw = String($json.text ?? $json.output ?? '');
+  try { o = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }
+}
 if (typeof o !== 'object' || o === null) return [fail('Não foi possível consultar o cadastro agora.')];
 if (o.scope_denied === true) {
   if (typeof o.found !== 'boolean') o.found = false;
