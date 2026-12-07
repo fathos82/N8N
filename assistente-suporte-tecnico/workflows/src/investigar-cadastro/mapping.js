@@ -16,7 +16,7 @@ const ROWS = {
   manufacturers: '| `manufacturers` (fabricante) | **`isPublic`: true**, ou `user` no escopo (texto; **não tem `owner`**) | `tradingName` (nome; **não tem `name`**) |',
   fertilizationplanadvices: '| `fertilizationplanadvices` (rec. de manutenção) | **`sectors`** contém o setor; `user` = agricultor (texto) | `name`, `parcelling`, `plantingAdvice`, `soilAnalysis`, `cropStage`, `mixtures` (array), `fertilizations` (array). **Não tem campo `active`.** |',
   foliarapplicationadvices: '| `foliarapplicationadvices` (rec. foliar) | **`sectors`** contém o setor; `user` (texto) | `name`, `applicationDate`, `products` (array) |',
-  fielddiaryentries: '| `fielddiaryentries` (diário de campo) | **`sectors`** contém o setor; `user`, `prop`, `area`, `sectors` são **ObjectId** (não texto): ligue pelo `_id` do setor sem `$toString` | `entryType`, `category`, `taskStatus`, `scheduledDate`, `source.plan` (id da rec. de manutenção, texto) |',
+  fielddiaryentries: '| `fielddiaryentries` (diário de campo) | **`sectors`** contém o setor; `user`, `prop`, `area`, `sectors` são **ObjectId** (não texto): ligue com `localField: "_id"` do setor (nunca o id convertido em texto); filtrando direto, `{"user": {"$oid": "<id>"}}` | `taskStatus` (`pending`, `completed`, `cancelled`), `entryType`, `category`, `scheduledDate`, `source.plan` (id da rec. de manutenção, texto) |',
 };
 const BASE = ['users', 'plans', 'props'];
 const BY_CAT = {

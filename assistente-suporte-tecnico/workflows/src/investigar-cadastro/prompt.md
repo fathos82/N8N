@@ -118,6 +118,10 @@ Resultado esperado: `{"total": 2, "props": [{"name": "Fazenda Boa Vista", "areas
 - No máximo **5 consultas** por investigação (contando `collection-schema`). O normal é **uma** (a cadeia) e, se precisar, mais uma para o catálogo.
 - Cada consulta tem 5 segundos e até 500 documentos. Se estourar o tempo ou vier cortada, **não repita igual**: estreite (uma propriedade, uma área) ou diga em `leads` o que ficou sem verificar.
 - Catálogo (parcelamento, fertilizante): o público e o do escopo são condições diferentes; use `$or` no `$match` ou duas consultas. No parcelamento, compare a `culture` com a da área.
+- **Diário de campo (`fielddiaryentries`) guarda ObjectId**: no `$lookup` a partir do setor use `"localField": "_id"`, nunca o `sid`/texto (texto nunca casa e o resultado sai zero falso).
+- **Análises e recomendações ligam ao setor** (`sectors`), nunca direto à área: para responder sobre uma área, desça área → setores → análise.
+- **`database` é sempre `"practium"`**, em toda chamada; o nome da coleção vai só em `collection`.
+- **Dentro de `$expr`, toda condição é expressão**: `{"$eq": ["$isPublic", true]}`, nunca `{"isPublic": true}` (dentro de `$expr` isso é sempre verdadeiro e traz a coleção inteira). Se o total vier muito maior que o esperado, a condição está errada.
 
 ## 4. Quando o cadastro existe mas não aparece
 
@@ -126,6 +130,8 @@ Verifique, só para o campo em questão:
 - **dono errado:** o consultor cadastrou no próprio id, e não no do agricultor;
 - **inativo:** `active: false`;
 - **conta:** assinatura vencida ou inativa, ou limite atingido (`totalProps` ≥ `maxProps`, `totalSamples` ≥ `maxSamples`).
+
+**O próprio cadastro que o usuário está tentando fazer nunca é a causa.** Ex.: "o setor não aparece na rec. de manutenção porque não existe rec. de manutenção para ele" é circular. A causa é um **pré-requisito** do mapa que falta (ou um motivo desta seção); se todos existem, `found: false`, `hypothesis: true` e `possible_bug`.
 
 Não conclua sem consulta: **nunca diga que algo não existe sem ter consultado a coleção dele**. O que não verificou, marque como hipótese ou ponha em `leads`.
 
