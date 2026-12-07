@@ -23,7 +23,8 @@ services:
 
   # T-013 — MCP do investigador de cadastro: SEM --indexCheck (permite $lookup e filtros fora de indice),
   # com limites de custo no lugar: --maxTimeMS (o MongoDB corta a operacao; o driver 3.3.0 ignora timeoutMS), teto de documentos e de bytes por resposta.
-  # Mesmo usuario/URI so leitura do servico acima. Logs continuam no servico com indexCheck.
+  # Usuario flora_views (papel investigadorViews = find so nas views v_*): pelo banco, o agente nao le users nem colecoes cruas.
+  # Logs continuam no servico acima, com o usuario so leitura geral e indexCheck.
   mongodb-mcp-cadastro:
     image: node:22-alpine
     command: >
@@ -38,7 +39,7 @@ services:
       --maxBytesPerQuery 2097152
       --telemetry disabled
     environment:
-      MDB_MCP_CONNECTION_STRING: ${MDB_MCP_CONNECTION_STRING:?defina MDB_MCP_CONNECTION_STRING}
+      MDB_MCP_CONNECTION_STRING: ${MDB_MCP_VIEWS_CONNECTION_STRING:?defina MDB_MCP_VIEWS_CONNECTION_STRING}
     restart: unless-stopped
     # Rede interna do n8n: http://mongodb-mcp-logs-b1huk1-mongodb-mcp-cadastro-1:3000/mcp
     networks: [n8n]
