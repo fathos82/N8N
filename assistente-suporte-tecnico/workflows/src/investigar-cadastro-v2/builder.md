@@ -26,7 +26,8 @@ Peça só o necessário: **uma consulta basta na maioria dos casos**. Acrescente
 - "Não aparece parcelamento" → `v_area_parcellings` (já cruza a cultura de cada área com os parcelamentos que servem).
 - "Não aparece setor / análise / recomendação para um setor" → `v_sectors`: as contagens por setor (`soilAnalyses`, `plantAnalyses`, `correctionAdvices`, `maintenanceAdvices`, `foliarAdvices`, `diaryEntries`) respondem de uma vez. Ex.: setores sem análise foliar: `match {"plantAnalyses": 0}`.
 - Nome de propriedade, área ou setor citado: **não filtre por ele** (o nome escrito pelo usuário pode não bater). Liste o nível e o próximo passo compara.
-- Contagem: `$group` na consulta, nunca deixe para contar de cabeça.
+- Contagem: `$group` na consulta, nunca deixe para contar de cabeça. Para "quais" ou "quantos" em muitas linhas (tarefas, setores), agrupe (`$group` por `sector`, `taskStatus`…) em vez de listar.
+- Filtros por nome (`property`, `area`, `sector`, `name`) são descartados pelo fluxo: não os use.
 - Diário: atrasada = `taskStatus: "pending"` com `scheduledDate` (texto `AAAA-MM-DD`) menor que a data de hoje (no Contexto), como texto: `{"scheduledDate": {"$lt": "<hoje>"}}`.
 
 ## Views
