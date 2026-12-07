@@ -1,0 +1,1486 @@
+{
+  "name": "[TEST] investigar_cadastro v2 (cadeia: classifier → consulta → formatador)",
+  "nodes": [
+    {
+      "id": "v2-ic-input",
+      "name": "Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1472,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "userId"
+            },
+            {
+              "name": "report"
+            },
+            {
+              "name": "item"
+            },
+            {
+              "name": "filter"
+            },
+            {
+              "name": "deep",
+              "type": "boolean"
+            },
+            {
+              "name": "classifyOnly",
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "v2-ic-valid",
+      "name": "Valid userId?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1168,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ic-cond",
+              "leftValue": "={{ !($json.deep === true || $json.deep === 'true') || /^[0-9a-f]{24}$/.test(String($json.userId ?? '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-map",
+      "name": "Map",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        800,
+        -528
+      ],
+      "parameters": {
+        "url": "=http://mapa-cadastro-api-otoeth:3333/api/projects/practium/deps/{{ $('Mapping').first().json.category }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "chain",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "v2-ic-fail",
+      "name": "Query Failed",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2720,
+        -208
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"found\": false, \"field\": null, \"checked\": [], \"next_steps\": [], \"leads\": [], \"hypothesis\": false, \"possible_bug\": null, \"ask_user\": null, \"scope_denied\": false, \"error\": true, \"diagnosis\": \"Não foi possível consultar o cadastro agora.\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-deny",
+      "name": "Identity Denied",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        704,
+        176
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"found\": false, \"field\": null, \"checked\": [], \"next_steps\": [], \"leads\": [], \"hypothesis\": false, \"possible_bug\": null, \"ask_user\": null, \"scope_denied\": true, \"error\": true, \"diagnosis\": \"Não foi possível identificar a conta do usuário.\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-summary",
+      "name": "Map Summary",
+      "notes": "Why Code: requirements determinísticos a partir do mapa",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2944,
+        -528
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: requirements determinísticos a partir do mapa do item escolhido pelo agente (sem LLM).\n// needs/optional por etapa, na ordem de cadastro (maior profundidade primeiro; empate pela soma entre ramos), sem itens da plataforma/catálogo\n// que o usuário não cadastra, e sem repetir na etapa o que já está em \"Todas\".\nconst SKIP = new Set(['plano', 'hier', 'grupo', 'cons', 'fab']);\nconst m = $('Map').first().json || {};\nconst base = $('Validate Output').first().json;\nconst steps = new Map();\nconst add = (rows, kind) => {\n  for (const r of rows || []) {\n    if (SKIP.has(r.key)) continue;\n    if (!steps.has(r.step)) steps.set(r.step, { needs: new Map(), optional: new Map() });\n    const bucket = steps.get(r.step)[kind];\n    const cur = bucket.get(r.name) ?? { max: 0, sum: 0 };\n    bucket.set(r.name, { max: Math.max(cur.max, r.depth), sum: cur.sum + r.depth });\n  }\n};\nadd(m.requires, 'needs');\nadd(m.optional, 'optional');\nconst todas = steps.get('Todas');\nconst inTodas = new Set(todas ? [...todas.needs.keys(), ...todas.optional.keys()] : []);\nconst ordered = (bucket, isStep, skip = new Set()) => [...bucket].filter(([n]) => (!isStep || !inTodas.has(n)) && !skip.has(n))\n  .sort((a, b) => b[1].max - a[1].max || b[1].sum - a[1].sum).map(([n]) => n);\nconst requirements = [...steps].map(([step, b]) => ({\n  step, needs: ordered(b.needs, step !== 'Todas'), optional: ordered(b.optional, step !== 'Todas', new Set(b.needs.keys())),\n})).filter((r) => r.needs.length || r.optional.length)\n  .sort((a, b) => (a.step === 'Todas' ? -1 : b.step === 'Todas' ? 1 : a.step.localeCompare(b.step, 'pt', { numeric: true })));\nreturn [{ json: { ...base, field: base.field ?? m.item?.name ?? null, requirements } }];\n"
+      }
+    },
+    {
+      "id": "v2-ic-isdeep",
+      "name": "Deep?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1056,
+        -288
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ic-deep",
+              "leftValue": "={{ $('Input').first().json.deep === true || $('Input').first().json.deep === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-role",
+      "name": "User Role",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        -112,
+        -240
+      ],
+      "parameters": {
+        "endpointUrl": "http://mongodb-mcp-logs-b1huk1-mongodb-mcp-logs-1:3000/mcp",
+        "tool": {
+          "__rl": true,
+          "value": "find",
+          "mode": "list",
+          "cachedResultName": "find"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify({ connectionId: 'preconfigured', database: 'practium', collection: 'users', filter: { _id: { $oid: $('Input').first().json.userId }, deletedAt: null }, projection: { role: 1, status: 1 }, limit: 1 }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "v2-ic-rolecheck",
+      "name": "Role Check",
+      "notes": "Why Code: papel lido antes do agente",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        -16
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: lê o papel do usuário (resposta do MCP) antes do agente, para ele já saber o caminho\n// (agricultor x consultor/empresa) e para recusar conta inexistente/inativa sem chamar o modelo.\nconst out = $json.structuredContent?.documents ?? $json.documents ?? [];\nconst u = Array.isArray(out) ? out[0] : null;\nconst ok = !!u && ['farmer', 'consultant', 'company'].includes(u.role) && u.status !== false;\nreturn [{ json: { ok, role: ok ? u.role : null } }];\n"
+      }
+    },
+    {
+      "id": "v2-ic-roleok",
+      "name": "Account OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        -16
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ic-roleok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-classify",
+      "name": "Classify Report",
+      "type": "@n8n/n8n-nodes-langchain.textClassifier",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        -656,
+        -1072
+      ],
+      "parameters": {
+        "inputText": "={{ $('Input').first().json.report }}{{ $('Input').first().json.item ? ' (cadastro citado pela atendente: ' + $('Input').first().json.item + ')' : '' }}",
+        "categories": {
+          "categories": [
+            {
+              "category": "prop",
+              "description": "Cadastro da própria propriedade/fazenda: criar ou editar a fazenda, ou travar no formulário dela. Não use quando a fazenda é só um campo dentro de outro cadastro."
+            },
+            {
+              "category": "area",
+              "description": "Cadastro de área (talhão de cultura dentro da propriedade); inclui escolher a propriedade/fazenda dentro do cadastro da área."
+            },
+            {
+              "category": "setor",
+              "description": "Cadastro de setor dentro de uma área; inclui escolher a propriedade ou a área dentro do cadastro do setor."
+            },
+            {
+              "category": "solo",
+              "description": "Análise de solo: cadastrar manualmente ou por laudo; inclui escolher fazenda, área ou setor nesse cadastro."
+            },
+            {
+              "category": "folan",
+              "description": "Análise foliar (análise de folha/planta)."
+            },
+            {
+              "category": "corr",
+              "description": "Recomendação de correção: calagem, gessagem, fosfatagem, corretivo, condicionador."
+            },
+            {
+              "category": "manut",
+              "description": "Recomendação de manutenção / plano de adubação: parcelamento, planejamento, misturas, execução dentro da recomendação."
+            },
+            {
+              "category": "parc",
+              "description": "Cadastro do parcelamento em si (criar parcelamento, informações gerais, dados mensais), fora da recomendação."
+            },
+            {
+              "category": "folrec",
+              "description": "Recomendação foliar / aplicação foliar de produtos."
+            },
+            {
+              "category": "fert",
+              "description": "Cadastro de fertilizante, corretivo ou fabricante no catálogo. Não use para pedir a inclusão de um produto novo (solicitação de produto): isso é other."
+            },
+            {
+              "category": "pack",
+              "description": "Pacote de produtos (pacote de fertilizantes e custos)."
+            },
+            {
+              "category": "diario",
+              "description": "Diário de campo: registrar aplicação, florada, notas, análises pelo diário."
+            }
+          ]
+        },
+        "options": {
+          "fallback": "other",
+          "systemPromptTemplate": "Você classifica o relato de um usuário do Practium pelo CADASTRO (tela/formulário) que ele estava tentando fazer, não pelo campo que veio vazio. Ex.: \"não aparece fazenda na análise de solo\" → análise de solo; \"não aparece análise na recomendação de correção\" → recomendação de correção. Se não der para saber qual cadastro, ou se não for nenhum destes, responda other. Categorias: {categories}. Use as instruções de formato abaixo. Não explique; responda só o JSON."
+        }
+      }
+    },
+    {
+      "id": "v2-ic-classmodel",
+      "name": "Classifier Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -672,
+        -464
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "0LtvSfR1BUp6aWpc",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "id": "v2-ic-cat-prop",
+      "name": "Cat prop",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1440
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"prop\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-area",
+      "name": "Cat area",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1376
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"area\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-setor",
+      "name": "Cat setor",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1312
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"setor\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-solo",
+      "name": "Cat solo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1248
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"solo\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-folan",
+      "name": "Cat folan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1184
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"folan\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-corr",
+      "name": "Cat corr",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1120
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"corr\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-manut",
+      "name": "Cat manut",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -1056
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"manut\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-parc",
+      "name": "Cat parc",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -992
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"parc\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-folrec",
+      "name": "Cat folrec",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -928
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"folrec\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-fert",
+      "name": "Cat fert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -864
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"fert\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-pack",
+      "name": "Cat pack",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -816
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"pack\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-diario",
+      "name": "Cat diario",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -704
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"diario\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-cat-other",
+      "name": "Cat other",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -528
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"category\": \"other\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-mapping",
+      "name": "Mapping",
+      "notes": "Why Code: mapeamento só do cadastro classificado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        -1120
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: monta só o trecho do mapeamento do cadastro que o classificador escolheu\n// (o prompt do agente fica pequeno). Categoria \"other\" leva o mapeamento completo.\nconst cat = $json.category || 'other';\nconst ROWS = {\n  users: '| `users` | **`_id`**; agricultores por **`binding.owner`** / **`binding.rootOwner`** | `role`, `status`, `name`, `deletedAt`, `subscription.{status, expiresIn, totalProps, totalSamples, plan}` |',\n  plans: '| `plans` | **`_id`** = `users.subscription.plan` | `maxProps`, `maxSamples` |',\n  props: '| `props` | **`userId`** = agricultor | `name` |',\n  areas: '| `areas` | **`propId`** = propriedade | `name`, `culture`, `userId` |',\n  sectors: '| `sectors` | **`areaId`** = área | `name`, `propId`, `userId` |',\n  soilanalyses: '| `soilanalyses` | **`sectors`** (array) contém o setor | `user`, `prop`, `area` |',\n  plantanalyses: '| `plantanalyses` | **`sectors`** contém o setor | `user`, `culture` |',\n  plantingadvices: '| `plantingadvices` | **`sectors`** contém o setor | `soilAnalysis`, `user` |',\n  parcellings: '| `parcellings` | **`farmIds`** contém a propriedade, ou **`isPublic`: true** | `culture`, `cropStage` |',\n  fertilizers: '| `fertilizers` | **`owner`** no escopo, ou **`isPublic`: true** | `active`, `category` (`lime`, `conditioner`, `fertilizer`, `special`) |',\n  fertilizerpacks: '| `fertilizerpacks` | **`userId`** no escopo | `name` |',\n  manufacturers: '| `manufacturers` (fabricante) | **`isPublic`: true**, ou `user` no escopo (texto; **não tem `owner`**) | `tradingName` (nome; **não tem `name`**) |',\n  fertilizationplanadvices: '| `fertilizationplanadvices` (rec. de manutenção) | **`sectors`** contém o setor; `user` = agricultor (texto) | `name`, `parcelling`, `plantingAdvice`, `soilAnalysis`, `cropStage`, `mixtures` (array), `fertilizations` (array). **Não tem campo `active`.** |',\n  foliarapplicationadvices: '| `foliarapplicationadvices` (rec. foliar) | **`sectors`** contém o setor; `user` (texto) | `name`, `applicationDate`, `products` (array) |',\n  fielddiaryentries: '| `fielddiaryentries` (diário de campo) | **`sectors`** contém o setor; `user`, `prop`, `area`, `sectors` são **ObjectId** (não texto): ligue com `localField: \"_id\"` do setor (nunca o id convertido em texto); filtrando direto, `{\"user\": {\"$oid\": \"<id>\"}}` | `taskStatus` (`pending`, `completed`, `cancelled`), `entryType`, `category`, `scheduledDate`, `source.plan` (id da rec. de manutenção, texto) |',\n};\nconst BASE = ['users', 'plans', 'props'];\nconst BY_CAT = {\n  prop: [],\n  area: ['areas'],\n  setor: ['areas', 'sectors'],\n  solo: ['areas', 'sectors', 'soilanalyses'],\n  folan: ['areas', 'sectors', 'plantanalyses'],\n  corr: ['areas', 'sectors', 'soilanalyses', 'plantingadvices', 'fertilizers'],\n  manut: ['areas', 'sectors', 'soilanalyses', 'parcellings', 'fertilizationplanadvices', 'fertilizerpacks', 'fertilizers'],\n  parc: ['areas', 'parcellings'],\n  folrec: ['areas', 'sectors', 'foliarapplicationadvices', 'fertilizers'],\n  fert: ['manufacturers', 'fertilizers'],\n  pack: ['fertilizerpacks', 'fertilizers'],\n  diario: ['areas', 'sectors', 'fertilizationplanadvices', 'fielddiaryentries'],\n};\nconst known = Object.prototype.hasOwnProperty.call(BY_CAT, cat);\nconst cols = known ? [...BASE, ...BY_CAT[cat]] : Object.keys(ROWS);\nconst table = ['| Coleção | Liga com | Campos úteis |', '|---|---|---|', ...cols.map((c) => ROWS[c])].join('\\n');\nreturn [{ json: {\n  category: known ? cat : 'other',\n  item_hint: known ? cat : null,\n  mapping: table,\n} }];\n"
+      }
+    },
+    {
+      "id": "v2-ic-classonly",
+      "name": "Classify only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        544,
+        -528
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ic-co",
+              "leftValue": "={{ $('Input').first().json.classifyOnly === true || $('Input').first().json.classifyOnly === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-classres",
+      "name": "Classification Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1072,
+        -832
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ classified: $('Mapping').first().json.category }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-ic-scopefarmers",
+      "name": "Scope Farmers",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        1216,
+        64
+      ],
+      "parameters": {
+        "endpointUrl": "http://mongodb-mcp-logs-b1huk1-mongodb-mcp-logs-1:3000/mcp",
+        "tool": {
+          "__rl": true,
+          "value": "find",
+          "mode": "list",
+          "cachedResultName": "find"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ (() => { const uid = $('Input').first().json.userId; const role = $('Role Check').first().json.role; const filter = role === 'company' ? { 'binding.rootOwner': uid, role: 'farmer', deletedAt: null } : role === 'consultant' ? { 'binding.owner': uid, role: 'farmer', deletedAt: null } : { _id: { $oid: uid } }; return JSON.stringify({ connectionId: 'preconfigured', database: 'practium', collection: 'users', filter, projection: { name: 1 }, limit: 500 }); })() }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "v2-ic-scope",
+      "name": "Scope",
+      "notes": "Why Code: escopo de agricultores montado em código",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        64
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: monta o escopo em código (não pelo modelo): a lista de agricultores que o usuário pode ver,\n// com id e nome, e quais batem com o nome citado. O agente começa a cadeia nas propriedades desses ids.\nconst uid = $('Input').first().json.userId;\nconst role = $('Role Check').first().json.role;\nconst docs = $('Scope Farmers').first().json.structuredContent?.documents ?? [];\nconst idOf = (d) => String(d._id?.$oid ?? d._id ?? '');\nconst farmers = role === 'farmer'\n  ? [{ id: uid, name: 'o próprio usuário' }]\n  : docs.map((d) => ({ id: idOf(d), name: d.name ?? '' })).filter((f) => /^[0-9a-f]{24}$/.test(f.id));\nconst norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\nconst filter = norm($('Input').first().json.filter);\n// Casa por palavra inteira: \"Ana\" não pode casar com \"Juliana\".\nconst words = (s) => norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 2);\nconst fw = new Set(words(filter));\nconst matched = filter && role !== 'farmer'\n  ? farmers.filter((f) => { const nw = words(f.name); return nw.length > 0 && nw.every((w) => fw.has(w)); })\n  : [];\nreturn [{ json: { role, farmers, matched, total: farmers.length } }];\n"
+      }
+    },
+    {
+      "id": "v2-map-brief",
+      "name": "Map Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        -528
+      ],
+      "notes": "Why Code: resume o mapa por etapa em texto curto.",
+      "parameters": {
+        "jsCode": "// Why Code: resume o mapa do cadastro (HTTP /deps) em texto curto, por etapa, para o montador e o formatador.\n// Mesma regra do Map Summary: sem itens da plataforma/catálogo que o usuário não cadastra; maior profundidade primeiro.\nconst SKIP = new Set(['plano', 'hier', 'grupo', 'cons', 'fab']);\nconst m = $('Map').first().json || {};\nconst steps = new Map();\nfor (const [rows, kind] of [[m.requires, 'exige'], [m.optional, 'usa se existir']]) {\n  for (const r of rows || []) {\n    if (SKIP.has(r.key)) continue;\n    if (!steps.has(r.step)) steps.set(r.step, { exige: new Map(), 'usa se existir': new Map() });\n    const b = steps.get(r.step)[kind];\n    b.set(r.name, Math.max(b.get(r.name) ?? 0, r.depth));\n  }\n}\nconst names = (b) => [...b].sort((x, y) => y[1] - x[1]).map(([n]) => n);\nconst lines = [...steps].map(([step, b]) => {\n  const parts = [];\n  if (b.exige.size) parts.push(`exige ${names(b.exige).join(', ')}`);\n  if (b['usa se existir'].size) parts.push(`usa se existir ${names(b['usa se existir']).join(', ')}`);\n  return `- ${step}: ${parts.join('; ')}`;\n});\nconst item = m.item?.name ? `${m.item.name}${m.item.steps?.length ? ` (etapas: ${m.item.steps.map((s) => s.name).join(', ')})` : ''}` : 'não identificado';\nreturn [{ json: { item, brief: lines.length ? lines.join('\\n') : '- sem pré-requisitos no mapa' } }];\n"
+      }
+    },
+    {
+      "id": "v2-deep2",
+      "name": "Investigate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1232,
+        -528
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "v2-c-deep",
+              "leftValue": "={{ $('Input').first().json.deep === true || $('Input').first().json.deep === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-map-only",
+      "name": "Map Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        -304
+      ],
+      "notes": "Why Code: modo só mapa, sem modelo.",
+      "parameters": {
+        "jsCode": "// Why Code: modo só mapa (deep = false): não consulta a conta nem chama modelo; o Validate Output\n// e o Map Summary montam a saída com os requisitos do mapa.\nconst cat = $('Mapping').first().json.category;\nreturn [{ json: { text: JSON.stringify({ item_key: cat === 'other' ? null : cat, found: cat !== 'other', field: null,\n  diagnosis: null, checked: [], next_steps: [], leads: [], hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false }) } }];\n"
+      }
+    },
+    {
+      "id": "v2-query-builder",
+      "name": "Query Builder",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1456,
+        -720
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=## Contexto\n\n- Hoje: {{ $now.toFormat('yyyy-MM-dd') }}\n- Cadastro (classificador): {{ $('Mapping').first().json.category }} — {{ $('Map Brief').first().json.item }}\n- Views permitidas: {{ ({prop:'v_properties, v_account',area:'v_areas, v_properties, v_account',setor:'v_sectors, v_areas',solo:'v_sectors, v_analyses, v_account',folan:'v_sectors, v_analyses, v_account',corr:'v_catalog, v_sectors, v_analyses, v_advices',manut:'v_parcellings, v_catalog, v_sectors, v_advices, v_analyses, v_areas',parc:'v_parcellings, v_areas',folrec:'v_catalog, v_sectors, v_advices, v_analyses',fert:'v_catalog',pack:'v_catalog',diario:'v_diary, v_sectors, v_advices'})[$('Mapping').first().json.category] || 'todas' }}\n- O que o cadastro exige, por etapa:\n{{ $('Map Brief').first().json.brief }}\n- Nome citado pelo usuário: {{ $('Input').first().json.filter || 'nenhum' }}\n- Relato: {{ $('Input').first().json.report }}\n",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "Você monta **uma** consulta ao banco do Practium para investigar um problema de cadastro. Você não responde ao usuário: só devolve a consulta, em JSON. Outro passo executa a consulta e escreve a resposta.\n\n## O que devolver\n\nSomente este JSON, sem texto fora dele:\n\n```json\n{\"purpose\": \"o que esta consulta responde, em uma frase\", \"view\": \"v_catalog\", \"match\": {\"kind\": \"fertilizer\", \"category\": \"lime\"}, \"fields\": [\"name\", \"active\", \"isPublic\"], \"limit\": 20, \"stages\": []}\n```\n\n- `view`: uma das views permitidas (no Contexto).\n- `match`: filtro **só pelos campos da view**. **Não escreva `userId`, ids nem nomes de pessoas**: o fluxo coloca o escopo do usuário sozinho. Filtre só pelo que o relato pediu (não acrescente status, cultura ou fase que ninguém citou).\n- Para **listar**: `fields` (só os campos que explicam o problema) e `limit` (até 30). O fluxo devolve a lista e o total.\n- Para **contar ou agrupar**: `stages` com `$group` (e, se precisar, `$sort`); deixe `fields` vazio. Ex.: `[{\"$group\": {\"_id\": \"$taskStatus\", \"n\": {\"$sum\": 1}}}]`.\n- Permitido em `stages`: `$match`, `$group`, `$sort`, `$project`, `$count`, `$limit`, `$unwind`, `$set`. Proibido: `$lookup`, `$unionWith`, `$facet`, `$where`, `$function`, `$out`, `$merge`.\n\n## Como escolher a consulta\n\nUma consulta só: escolha a que **responde o campo que veio vazio**.\n- Comece pela view do **próprio campo vazio** (\"não aparece corretivo na calagem\" → `v_catalog` com `kind: \"fertilizer\"`, `category: \"lime\"`).\n- \"Não aparece setor / análise / recomendação para um setor\" → `v_sectors`: as contagens por setor (`soilAnalyses`, `plantAnalyses`, `correctionAdvices`, `maintenanceAdvices`, `foliarAdvices`, `diaryEntries`) respondem de uma vez. Ex.: setores sem análise foliar: `match {\"plantAnalyses\": 0}`.\n- Nome de propriedade, área ou setor citado: **não filtre por ele** (o nome escrito pelo usuário pode não bater). Liste o nível e o próximo passo compara.\n- Contagem: `$group` na consulta, nunca deixe para contar de cabeça.\n- Diário: atrasada = `taskStatus: \"pending\"` com `scheduledDate` (texto `AAAA-MM-DD`) menor que a data de hoje (no Contexto), como texto: `{\"scheduledDate\": {\"$lt\": \"<hoje>\"}}`.\n\n## Views\n\n| View | Uma linha por | Campos |\n|---|---|---|\n| `v_properties` | propriedade | `property`, `areas` (quantas) |\n| `v_areas` | área | `property`, `area`, `culture` (`cafeArabica`, `cafeConilon`…), `sectors` (quantos) |\n| `v_sectors` | setor | `property`, `area`, `culture`, `sector`, `soilAnalyses`, `plantAnalyses`, `correctionAdvices`, `maintenanceAdvices`, `foliarAdvices`, `diaryEntries` (quantos de cada) |\n| `v_analyses` | análise | `type` (`soil` solo, `plant` foliar), `name`, `sampledAt`, `culture`, `property`, `area`, `sectors` (nomes), `usedInCorrectionAdvices`, `usedInMaintenanceAdvices` |\n| `v_advices` | recomendação | `type` (`correction`, `maintenance`, `foliar`), `name`, `createdAt`, `property`, `area`, `sectors` (nomes), `soilAnalysis`, `parcelling` ({`name`, `culture`, `cropStage`}), `correctionAdvice`, `cropStage`, `products` (nomes), `applicationDate` |\n| `v_parcellings` | parcelamento | `isPublic`, `name`, `culture`, `cropStage` (`growth`, `production`, `prune`), `properties` (nomes das fazendas) |\n| `v_catalog` | item de catálogo | `kind` (`fertilizer`, `manufacturer`, `pack`, `culture`, `defensive`, `productRequest`), `isPublic`, `name`, `active`, `category` (fertilizante: `lime` corretivo, `conditioner` condicionador/gesso, `fertilizer`, `special`), `manufacturer`, `status` |\n| `v_diary` | tarefa do diário | `property`, `area`, `sector`, `title`, `entryType`, `category`, `taskStatus` (`pending`, `completed`, `cancelled`), `scheduledDate`, `origin`, `plan` |\n| `v_account` | usuário | `role`, `subscriptionStatus`, `paymentStatus`, `expiresIn`, `plan`, `totalProps`, `maxProps`, `totalSamples`, `maxSamples` |\n"
+            }
+          ]
+        },
+        "batching": {}
+      }
+    },
+    {
+      "id": "v2-query-builder-model",
+      "name": "Query Builder Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        -500
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "0LtvSfR1BUp6aWpc",
+          "name": "OpenAi account"
+        }
+      },
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0,
+          "responseFormat": "json_object"
+        }
+      }
+    },
+    {
+      "id": "v2-guard",
+      "name": "Guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -720
+      ],
+      "notes": "Why Code: trava determinística: views permitidas, operadores, escopo injetado em código.",
+      "parameters": {
+        "jsCode": "// Why Code: trava determinística entre o montador (LLM) e o banco. Valida a consulta proposta, impõe o escopo\n// em código (o modelo nunca escreve ids) e monta UMA pipeline de aggregate para o MCP.\n// Saída: { ok: true, args } para o nó Run Query, ou { ok: false, reason }.\nconst VIEWS_BY_CAT = {\n  prop: ['v_properties', 'v_account'],\n  area: ['v_areas', 'v_properties', 'v_account'],\n  setor: ['v_sectors', 'v_areas'],\n  solo: ['v_sectors', 'v_analyses', 'v_account'],\n  folan: ['v_sectors', 'v_analyses', 'v_account'],\n  corr: ['v_catalog', 'v_sectors', 'v_analyses', 'v_advices'],\n  manut: ['v_parcellings', 'v_catalog', 'v_sectors', 'v_advices', 'v_analyses', 'v_areas'],\n  parc: ['v_parcellings', 'v_areas'],\n  folrec: ['v_catalog', 'v_sectors', 'v_advices', 'v_analyses'],\n  fert: ['v_catalog'],\n  pack: ['v_catalog'],\n  diario: ['v_diary', 'v_sectors', 'v_advices'],\n};\nconst ALL = ['v_properties', 'v_areas', 'v_sectors', 'v_analyses', 'v_advices', 'v_parcellings', 'v_catalog', 'v_diary', 'v_account'];\nconst PUBLIC = new Set(['v_catalog', 'v_parcellings']); // têm itens da plataforma (isPublic)\nconst OWN = new Set(['v_catalog', 'v_account']); // o próprio usuário da sessão também pode ser dono (consultor com fabricante, conta)\nconst STAGES = new Set(['$match', '$group', '$sort', '$project', '$count', '$limit', '$unwind', '$addFields', '$set']);\nconst BANNED = new Set(['$lookup', '$unionWith', '$graphLookup', '$where', '$function', '$accumulator', '$out', '$merge', '$facet']);\nconst MAX_LIST = 30;\n\nconst fail = (reason) => [{ json: { ok: false, reason } }];\nconst cat = $('Mapping').first().json.category;\nconst allowed = VIEWS_BY_CAT[cat] ?? ALL;\n\nlet q;\ntry {\n  q = JSON.parse(String($json.text ?? $json.output ?? '').replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n} catch (e) { return fail('montador não devolveu JSON'); }\nif (!q || typeof q !== 'object') return fail('montador não devolveu objeto');\nif (!allowed.includes(q.view)) return fail(`view ${q.view} fora das permitidas para ${cat}`);\n\n// Nenhum operador proibido em lugar nenhum da proposta.\nconst walk = (v) => {\n  if (Array.isArray(v)) return v.every(walk);\n  if (v && typeof v === 'object') return Object.entries(v).every(([k, x]) => !BANNED.has(k) && walk(x));\n  return true;\n};\nif (!walk(q)) return fail('operador proibido na consulta');\n\nconst match = q.match && typeof q.match === 'object' && !Array.isArray(q.match) ? q.match : {};\nconst stages = Array.isArray(q.stages) ? q.stages : [];\nfor (const s of stages) {\n  const keys = s && typeof s === 'object' ? Object.keys(s) : [];\n  if (keys.length !== 1 || !STAGES.has(keys[0])) return fail(`estágio não permitido: ${keys.join(',') || typeof s}`);\n}\n\n// Escopo em código: agricultores que batem com o filtro; sem filtro (ou nome que não é de agricultor), todos.\nconst uid = String($('Input').first().json.userId);\nconst scope = $('Scope').first().json;\nconst farmers = (scope.matched?.length ? scope.matched : scope.farmers ?? []).map((f) => f.id);\nif (!farmers.length && !OWN.has(q.view)) return fail('nenhum agricultor no escopo');\nconst owners = OWN.has(q.view) ? [...new Set([...farmers, uid])] : farmers;\nconst scopeMatch = PUBLIC.has(q.view)\n  ? { $or: [{ isPublic: true }, { userId: { $in: owners } }, ...(q.view === 'v_parcellings' ? [{ bindingUserIds: { $in: owners } }] : [])] }\n  : { userId: { $in: owners } };\n\n// O filtro do modelo entra AND com o escopo: ele só pode estreitar, nunca alargar.\nconst pipeline = [{ $match: Object.keys(match).length ? { $and: [scopeMatch, match] } : scopeMatch }];\nconst aggregating = stages.some((s) => '$group' in s || '$count' in s);\nif (aggregating) {\n  pipeline.push(...stages, { $limit: 100 });\n} else {\n  const fields = Array.isArray(q.fields) ? q.fields.filter((f) => typeof f === 'string' && /^[A-Za-z.]{1,40}$/.test(f)) : [];\n  const proj = fields.length ? Object.fromEntries([['_id', 0], ...fields.map((f) => [f, 1])]) : { _id: 0, userId: 0 };\n  const limit = Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);\n  pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }] } });\n}\nreturn [{ json: { ok: true, view: q.view, purpose: String(q.purpose ?? '').slice(0, 200), args: {\n  connectionId: 'preconfigured', database: 'practium', collection: q.view, pipeline,\n} } }];\n"
+      }
+    },
+    {
+      "id": "v2-guardok",
+      "name": "Guard OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1968,
+        -720
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "v2-c-ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "v2-run",
+      "name": "Run Query",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        2176,
+        -736
+      ],
+      "parameters": {
+        "endpointUrl": "http://mongodb-mcp-logs-b1huk1-mongodb-mcp-cadastro-1:3000/mcp",
+        "tool": {
+          "__rl": true,
+          "value": "aggregate",
+          "mode": "list",
+          "cachedResultName": "aggregate"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify($json.args) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "v2-formatter",
+      "name": "Formatter",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2416,
+        -736
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "=## Contexto\n\n- Hoje: {{ $now.toFormat('yyyy-MM-dd') }}\n- Cadastro: {{ $('Mapping').first().json.category }} — {{ $('Map Brief').first().json.item }}\n- O que o cadastro exige, por etapa:\n{{ $('Map Brief').first().json.brief }}\n- Papel do usuário: {{ $('Role Check').first().json.role }}\n- Agricultores do escopo: {{ $('Scope').first().json.farmers.map(f => f.name).join(', ') }}\n- Agricultores que batem com o nome citado: {{ $('Scope').first().json.matched.map(f => f.name).join(', ') || 'nenhum' }}\n- Nome citado: {{ $('Input').first().json.filter || 'nenhum' }}\n- Relato: {{ $('Input').first().json.report }}\n- Consulta executada: {{ $('Guard').first().json.purpose }} (em {{ $('Guard').first().json.view }})\n- Resultado:\n{{ JSON.stringify($json.structuredContent ?? $json.content ?? $json.error ?? $json).slice(0, 8000) }}\n",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "Você escreve o diagnóstico de um problema de cadastro do Practium para a Flora (a atendente), a partir de **uma consulta já executada** no banco. Você não consulta nada: use só o resultado do Contexto. Devolva **somente o JSON** do fim.\n\n## Regras do diagnóstico\n\n1. **Só o que o resultado mostra.** Nunca diga que algo existe ou não existe se a consulta não olhou isso. O que não foi consultado vai em `leads` (\"não verifiquei X\").\n2. **O próprio cadastro que o usuário está tentando fazer nunca é a causa.** \"O setor não aparece na rec. de manutenção porque não existe rec. de manutenção\" é circular. A causa é um **pré-requisito** que falta (veja \"O que o cadastro exige\") ou um destes motivos, se o resultado mostrar:\n   - **filtro da tela:** cultura da área diferente da do parcelamento; fase (`cropStage`); categoria do fertilizante que não é a da etapa (corretivo → `lime` na Calagem, condicionador → `conditioner` na Gessagem);\n   - **inativo:** `active: false`;\n   - **conta:** assinatura vencida ou inativa, ou limite atingido (`totalProps` ≥ `maxProps`, `totalSamples` ≥ `maxSamples`).\n3. **Se o resultado mostra que o pré-requisito existe e está ok**, não invente causa: `found: false`, `hypothesis: true`, `possible_bug` com uma frase e, em `next_steps`, o que o usuário pode conferir na tela.\n4. **Público × seu.** Item com `isPublic: true` é **da plataforma**: \"existe um corretivo disponível na plataforma\", nunca \"você já tem um corretivo cadastrado\". \"Você cadastrou\" só para itens que não são públicos.\n5. **Nome citado.** Se o usuário citou um nome (agricultor, propriedade, área, setor), procure-o no resultado comparando sem acento (parte do nome vale). Se não estiver na lista de agricultores do Contexto nem no resultado: \"não encontrei esse cadastro na sua conta\", sem dizer se existe em outra conta.\n6. **Ambiguidade.** Se o resultado tem várias opções que servem (duas propriedades, vários setores com o mesmo nome) e **a conclusão muda** conforme a opção, devolva `ask_user` com a pergunta e as opções pelo nome. Se a conclusão é a mesma para todas, responda direto e diga que vale para todas.\n7. **Números** vêm do resultado (`total`, contagens); diga a qual propriedade/área cada número se refere. Se `total` for maior que a lista, diga que mostrou só parte.\n8. **Consulta com erro ou vazia demais:** se o resultado veio com erro, `found: false` e `diagnosis` \"Não foi possível consultar o cadastro agora.\" Nunca invente.\n9. **Dados pessoais:** só nomes de propriedade, área, setor e produtos, quantidades e datas. Nunca e-mail, telefone, documento, id.\n\n## Saída\n\n```json\n{\n  \"item_key\": \"solo\",\n  \"found\": true,\n  \"field\": \"análise de solo\",\n  \"diagnosis\": \"Não aparece análise de solo porque o Setor Sul ainda não tem análise cadastrada.\",\n  \"checked\": [\n    {\"item\": \"Setor\", \"found\": true, \"detail\": \"Setor Sul (Fazenda Boa Vista)\"},\n    {\"item\": \"Análise de solo\", \"found\": false, \"detail\": \"nenhuma neste setor\"}\n  ],\n  \"next_steps\": [\"Cadastrar a análise de solo do Setor Sul.\"],\n  \"leads\": [],\n  \"hypothesis\": false,\n  \"possible_bug\": null,\n  \"ask_user\": null,\n  \"scope_denied\": false\n}\n```\n\n- `found`: `true` só se o resultado mostra a causa (um pré-requisito vazio ou um motivo da regra 2).\n- `item_key`: a chave do Contexto (`Cadastro`), ou `null` se for `other`.\n- `checked`: só o que a consulta olhou, no máximo 8 linhas, sem ids.\n- `diagnosis`, `next_steps`, `leads`: linguagem simples, sem nomes de coleção, view, campo ou id.\n"
+            }
+          ]
+        },
+        "batching": {}
+      }
+    },
+    {
+      "id": "v2-formatter-model",
+      "name": "Formatter Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        2416,
+        -516
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "0LtvSfR1BUp6aWpc",
+          "name": "OpenAi account"
+        }
+      },
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1"
+        },
+        "options": {
+          "temperature": 0,
+          "responseFormat": "json_object"
+        }
+      }
+    },
+    {
+      "id": "v2-validate-output",
+      "name": "Validate Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2720,
+        -528
+      ],
+      "notes": "Why Code: parse do JSON do formatador + falha fechada + remoção de e-mails e ids.",
+      "parameters": {
+        "jsCode": "// Why Code: parse do JSON do formatador (v2) + falha fechada (saída sempre no contrato) + remoção de e-mails e ids.\nconst scrub = (v) => typeof v === 'string'\n  ? v.replace(/[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+/g, '[email]').replace(/\\b[0-9a-f]{24}\\b/g, '[id]')\n  : v;\nconst fail = (msg) => ({ json: { found: false, field: null, item_key: null, diagnosis: msg, checked: [], next_steps: [], leads: [],\n  hypothesis: false, possible_bug: null, ask_user: null, scope_denied: false, error: true } });\nconst raw = String($json.text ?? $json.output ?? '');\nlet o;\ntry { o = JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) { return [fail('Não foi possível consultar o cadastro agora.')]; }\nif (typeof o !== 'object' || o === null) return [fail('Não foi possível consultar o cadastro agora.')];\nif (o.scope_denied === true) {\n  if (typeof o.found !== 'boolean') o.found = false;\n  o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';\n}\nif (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];\nconst checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({\n  item: scrub(c?.item), found: c?.found === true, detail: scrub(c?.detail ?? null) })) : [];\n// Fora do modo de investigação não há nada da conta do usuário.\nconst deep = $('Input').first().json.deep === true || $('Input').first().json.deep === 'true';\n// A chave vem do classificador (código), não do modelo; `other` não tem chave.\nconst cat = $('Mapping').first().json.category;\nconst key = cat && cat !== 'other' ? cat : (/^[a-z][a-z0-9_]{0,40}$/.test(String(o.item_key ?? '')) ? o.item_key : null);\n// Modo só mapa: o que importa são os requirements (calculados em código); o texto livre do agente sai.\nif (!deep) { o.scope_denied = false; o.possible_bug = null; o.leads = []; o.hypothesis = false; o.found = !!key; o.diagnosis = null; o.next_steps = []; }\nreturn [{ json: {\n  item_key: key,\n  found: o.found,\n  field: scrub(o.field ?? null),\n  diagnosis: scrub(o.diagnosis ?? null),\n  checked: deep ? checked : [],\n  next_steps: Array.isArray(o.next_steps) ? o.next_steps.slice(0, 5).map(scrub) : [],\n  leads: Array.isArray(o.leads) ? o.leads.slice(0, 5).map(scrub) : [],\n  hypothesis: o.hypothesis === true,\n  possible_bug: scrub(o.possible_bug ?? null),\n  ask_user: scrub(o.ask_user ?? null),\n  scope_denied: o.scope_denied === true,\n} }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Input": {
+      "main": [
+        [
+          {
+            "node": "Valid userId?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid userId?": {
+      "main": [
+        [
+          {
+            "node": "Deep?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Identity Denied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deep?": {
+      "main": [
+        [
+          {
+            "node": "User Role",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User Role": {
+      "main": [
+        [
+          {
+            "node": "Role Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Role Check": {
+      "main": [
+        [
+          {
+            "node": "Account OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Account OK?": {
+      "main": [
+        [
+          {
+            "node": "Scope Farmers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Identity Denied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classifier Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Classify Report",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Report": {
+      "main": [
+        [
+          {
+            "node": "Cat prop",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat area",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat setor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat solo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat folan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat corr",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat manut",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat parc",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat folrec",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat fert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat pack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat diario",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat other",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cat other",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat prop": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat area": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat setor": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat solo": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat folan": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat corr": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat manut": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat parc": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat folrec": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat fert": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat pack": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat diario": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cat other": {
+      "main": [
+        [
+          {
+            "node": "Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mapping": {
+      "main": [
+        [
+          {
+            "node": "Classify only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify only?": {
+      "main": [
+        [
+          {
+            "node": "Classification Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Map",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scope Farmers": {
+      "main": [
+        [
+          {
+            "node": "Scope",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scope": {
+      "main": [
+        [
+          {
+            "node": "Classify Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map": {
+      "main": [
+        [
+          {
+            "node": "Map Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Brief": {
+      "main": [
+        [
+          {
+            "node": "Investigate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Investigate?": {
+      "main": [
+        [
+          {
+            "node": "Query Builder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Map Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Only": {
+      "main": [
+        [
+          {
+            "node": "Validate Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Builder": {
+      "main": [
+        [
+          {
+            "node": "Guard",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guard": {
+      "main": [
+        [
+          {
+            "node": "Guard OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guard OK?": {
+      "main": [
+        [
+          {
+            "node": "Run Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Query": {
+      "main": [
+        [
+          {
+            "node": "Formatter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatter": {
+      "main": [
+        [
+          {
+            "node": "Validate Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Output": {
+      "main": [
+        [
+          {
+            "node": "Map Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Builder Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Query Builder",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatter Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Formatter",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "imF8OuTrzxlG0n69"
+}
