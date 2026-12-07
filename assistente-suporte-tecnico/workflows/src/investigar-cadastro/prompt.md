@@ -110,6 +110,29 @@ Se a coleção do campo do relato (a `collection` do `item_map`) não está acim
 
 Desça os próximos níveis dentro de `props` como no exemplo do agricultor. **Nunca filtre por nome dentro da consulta** (`$regex`, `$match` em `name`): traga o ramo e compare o `Filtro` você mesmo. Confira o dono no resultado (o `userId` da área e do setor tem de ser o agricultor de cima; o `user` da análise também) e descarte o que não bater.
 
+### Formato do resultado: principal listado, relacionados contados
+
+Traga só o que o diagnóstico usa:
+- **Objeto principal** (o nível que o relato pergunta, ex.: as propriedades quando "não aparece fazenda"): listado com nome e os campos que explicam o problema, com `$limit` (até 20) e o **total** ao lado, para saber se a lista foi cortada.
+- **Relacionados** (os níveis abaixo dele): só **contagem** (`$size`), não a lista. Traga a lista de um relacionado só quando o diagnóstico depender do conteúdo dele (ex.: comparar a `culture` das áreas com a do parcelamento) e, mesmo assim, só os campos usados.
+- Não repita campos que já se sabe (o `userId` em cada área, por exemplo) nem `_id` que não vai ligar a nada.
+
+Exemplo ("não aparece fazenda na análise de solo", agricultor: o principal são as propriedades; áreas só contadas):
+
+```json
+[
+  {"$match": {"_id": {"$oid": "<userId>"}, "deletedAt": null}},
+  {"$project": {"uid": {"$toString": "$_id"}}},
+  {"$lookup": {"from": "props", "localField": "uid", "foreignField": "userId", "as": "props", "pipeline": [
+    {"$project": {"name": 1, "pid": {"$toString": "$_id"}}},
+    {"$lookup": {"from": "areas", "localField": "pid", "foreignField": "propId", "as": "a", "pipeline": [{"$project": {"_id": 1}}]}},
+    {"$project": {"_id": 0, "name": 1, "areas": {"$size": "$a"}}}]}},
+  {"$project": {"_id": 0, "total": {"$size": "$props"}, "props": {"$slice": ["$props", 20]}}}
+]
+```
+
+Resultado esperado: `{"total": 2, "props": [{"name": "Fazenda Boa Vista", "areas": 6}, {"name": "Sítio Santa Clara", "areas": 5}]}`. Ajuste ao contexto: o principal e o que vale contar mudam com o relato.
+
 ### Limites (o banco é o de produção)
 
 - **Sempre comece com `$match` num campo com índice** (`_id` do usuário, ou um dos negritos). Nunca rode uma agregação ou `find` sem filtro, nem filtre só por campo sem índice numa coleção inteira.
