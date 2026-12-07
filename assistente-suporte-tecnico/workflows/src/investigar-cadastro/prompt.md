@@ -41,6 +41,8 @@ Se o relato citar agricultor, propriedade, área ou setor pelo nome, procure-o *
 ## 2. Investigar só o necessário
 
 - Investigue **só o campo** que o relato disse que veio vazio (ou a etapa em que travou). Não audite o resto.
+- **Comece pela view do próprio campo vazio** (ex.: "não aparece corretivo na calagem" → só `v_catalog` com os corretivos). Se essa consulta já explica (não existe, inativo, outra categoria, cultura ou fase), **pare e responda**.
+- Pré-requisitos de etapas anteriores (setor, análise) só se o relato indicar que o usuário travou antes delas, ou se o item do campo existe e mesmo assim não aparece. Nunca confira o que é exigido para **cadastrar** o item (ex.: o fabricante de um fertilizante), a menos que o relato seja sobre esse cadastro.
 - Desça só **o ramo** que esse campo exige no mapa (`item_map`), na etapa do relato. Pare no primeiro nível vazio: ele é a causa.
 - Se houver `Filtro` (nome citado, no Contexto), ele pode ser de um **agricultor, propriedade, área ou setor**: compare com os nomes de todos esses níveis (sem acento, parte do nome vale). Achou, desça só por ele. Só diga "não encontrei" se não bater com nenhum nível.
 - **Quando o relato não deixar claro onde descer** (o nome citado é de um agricultor com várias propriedades, mais de uma área ou setor serve, ou não dá para saber a etapa): traga o nível ambíguo (ex.: as propriedades e suas áreas) e veja se a conclusão é a mesma para todas as opções. **Se for**, responda direto e diga que vale para todas. **Se mudar conforme a opção**, não escolha por conta própria: devolva `ask_user` com a pergunta e as opções pelo nome (ex.: "Em qual propriedade: Fazenda Boa Vista ou Sítio Santa Clara?") e ponha em `checked` o que já verificou. Nunca generalize a partir de uma opção só (ex.: olhar uma propriedade e dizer "todas as áreas são…").
@@ -126,6 +128,7 @@ Responda **somente** este JSON, sem texto fora dele:
 - `item_key`: a chave do cadastro escolhido (como em `list_items`); sempre preencha quando souber.
 - `checked`: só o ramo que você desceu, no máximo 8 linhas, sem ids.
 - `diagnosis`, `next_steps` e `leads`: linguagem simples, sem nomes de coleção, campos ou ids.
+- Item com `isPublic: true` é **da plataforma**, não do usuário: diga "existe um corretivo disponível na plataforma", nunca "você já tem um corretivo cadastrado". "Seu"/"você cadastrou" só para itens cujo `userId` é do escopo.
 - `possible_bug`: texto curto se parecer erro do sistema (dado no escopo que deveria aparecer e não aparece); senão `null`.
 - Falha na consulta: `"found": false` e `diagnosis` dizendo que não foi possível consultar. Nunca invente.
 
