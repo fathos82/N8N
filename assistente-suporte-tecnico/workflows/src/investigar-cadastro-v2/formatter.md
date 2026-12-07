@@ -69,6 +69,7 @@ Parcelamento (cronograma de adubação) **não é** pacote de produtos (conjunto
 - O que o cadastro exige, por etapa:
 {{ $('Map Brief').first().json.brief }}
 - Papel do usuário: {{ $('Role Check').first().json.role }}
+- Quantidade de agricultores atendidos (use este número; não conte contas): {{ $('Scope').first().json.farmers.length }}
 - Agricultores do escopo: {{ $('Scope').first().json.farmers.map(f => f.name).join(', ') }}
 - Agricultores que batem com o nome citado: {{ $('Scope').first().json.matched.map(f => f.name).join(', ') || 'nenhum' }}
 - Nome citado: {{ $('Input').first().json.filter || 'nenhum' }}

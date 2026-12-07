@@ -59,9 +59,9 @@ Você só consulta **views**: consultas prontas no banco, com as ligações já 
 |---|---|---|
 | `v_properties` | propriedade | `userId`, `propertyId`, `property`, `areas` (quantas) |
 | `v_areas` | área | `userId`, `property`, `areaId`, `area`, `culture`, `sectors` (quantos) |
-| `v_sectors` | setor | `userId`, `property`, `area`, `culture`, `sectorId`, `sector` e quantos de cada: `soilAnalyses`, `plantAnalyses`, `correctionAdvices` (rec. de correção), `maintenanceAdvices` (rec. de manutenção), `foliarAdvices` (rec. foliar), `diaryEntries` (tarefas do diário) |
-| `v_analyses` | análise | `userId`, `type` (`soil` solo / `plant` foliar), `name`, `sampledAt`, `culture`, `property`, `area`, `sectors` (nomes), `usedInCorrectionAdvices`, `usedInMaintenanceAdvices` |
-| `v_advices` | recomendação | `userId`, `type` (`correction` / `maintenance` / `foliar`), `name`, `createdAt`, `property`, `area`, `sectors` (nomes), `soilAnalysis`, `parcelling` ({`name`, `culture`, `cropStage`}), `correctionAdvice`, `cropStage`, `products` (nomes), `applicationDate` |
+| `v_sectors` | setor | `userId`, `property`, `area`, `culture`, `sectorId`, `sector` e quantos de cada: `soilAnalyses`, `leafAnalyses`, `correctionRecommendations` (rec. de correção), `maintenanceRecommendations` (rec. de manutenção), `leafRecommendations` (rec. foliar), `diaryTasks` (tarefas do diário) |
+| `v_analyses` | análise | `userId`, `type` (`soil` solo / `leaf` foliar), `name`, `sampledAt`, `culture`, `property`, `area`, `sectors` (nomes), `usedInCorrectionRecommendations`, `usedInMaintenanceRecommendations` |
+| `v_advices` | recomendação | `userId`, `type` (`correction` / `maintenance` / `leaf` foliar), `name`, `createdAt`, `property`, `area`, `sectors` (nomes), `soilAnalysis`, `parcelling` ({`name`, `culture`, `cropStage`}), `correctionRecommendation`, `cropStage`, `products` (nomes), `applicationDate` |
 | `v_parcellings` | parcelamento | `userId`, `bindingUserIds`, `isPublic`, `name`, `culture`, `cropStage`, `properties` (nomes) |
 | `v_catalog` | item de catálogo | `kind` (`fertilizer`, `manufacturer`, `pack`, `culture`, `defensive`, `productRequest`), `userId`, `isPublic`, `name`, `active`, `category` (fertilizante: `lime`, `conditioner`, `fertilizer`, `special`), `manufacturer`, `status` (pedido de produto) |
 | `v_diary` | tarefa do diário | `userId`, `property`, `area`, `sector`, `title`, `entryType`, `category`, `taskStatus` (`pending`, `completed`, `cancelled`), `scheduledDate` (texto `AAAA-MM-DD`), `origin`, `plan` |
@@ -74,7 +74,7 @@ Qual view para cada pergunta:
 
 **Como montar:**
 - Lista: `find` com o filtro, `projection` só dos campos usados e `limit` (até 50).
-- Contagem ou agrupamento: `aggregate` com `$match` (o filtro) seguido de `$group`/`$count`/`$sort`. Ex.: setores sem análise foliar: `find` em `v_sectors` com `{"userId": {"$in": [ids]}, "plantAnalyses": 0}`; tarefas por status: `aggregate` em `v_diary` com `[{"$match": {...}}, {"$group": {"_id": "$taskStatus", "n": {"$sum": 1}}}]`.
+- Contagem ou agrupamento: `aggregate` com `$match` (o filtro) seguido de `$group`/`$count`/`$sort`. Ex.: setores sem análise foliar: `find` em `v_sectors` com `{"userId": {"$in": [ids]}, "leafAnalyses": 0}`; tarefas por status: `aggregate` em `v_diary` com `[{"$match": {...}}, {"$group": {"_id": "$taskStatus", "n": {"$sum": 1}}}]`.
 - Atrasada = `taskStatus: "pending"` e `scheduledDate` menor que a data de hoje (`Agora`, no Contexto) **como texto** `AAAA-MM-DD`.
 - Use só os campos da tabela. Filtre só pelo que o relato pediu (não acrescente status, cultura ou fase que ninguém citou).
 - **Nunca filtre por nome** (`$regex`, `name`) para achar pessoa: os agricultores já vêm resolvidos no Contexto. Nomes de propriedade, área ou setor citados você compara no resultado.

@@ -19,8 +19,8 @@ const MAX_QUERIES = 4;
 const FILTERS = {
   v_properties: ['areas'],
   v_areas: ['culture', 'sectors'],
-  v_sectors: ['culture', 'soilAnalyses', 'plantAnalyses', 'correctionAdvices', 'maintenanceAdvices', 'foliarAdvices', 'diaryEntries'],
-  v_analyses: ['type', 'sampledAt', 'createdAt', 'usedInCorrectionAdvices', 'usedInMaintenanceAdvices'],
+  v_sectors: ['culture', 'soilAnalyses', 'leafAnalyses', 'correctionRecommendations', 'maintenanceRecommendations', 'leafRecommendations', 'diaryTasks'],
+  v_analyses: ['type', 'sampledAt', 'createdAt', 'usedInCorrectionRecommendations', 'usedInMaintenanceRecommendations'],
   v_advices: ['type', 'createdAt', 'applicationDate', 'cropStage', 'fertilizations', 'mixtures'],
   v_parcellings: ['culture', 'cropStage', 'typeParcelling'],
   v_area_parcellings: ['culture', 'compatibleTotal'],
@@ -126,7 +126,7 @@ const build = (q) => {
     // Além do pedido, voltam sempre os nomes e as colunas que distinguem uma linha da outra (status, tipo,
     // cultura, fase…): sem elas o formatador adivinha.
     const all = [...new Set([...LABELS[q.view], ...FILTERS[q.view], ...fields])].filter((f) => f !== 'createdAt' || fields.includes(f));
-    const proj = fields.length ? Object.fromEntries([['_id', 0], ...all.map((f) => [f, 1])]) : { _id: 0, userId: 0 };
+    const proj = fields.length ? Object.fromEntries([['_id', 0], ...all.map((f) => [f, 1])]) : { _id: 0, userId: 0, bindingUserIds: 0, farmIds: 0 };
     // Nome descartado: a linha procurada pode estar em qualquer posição, então traz a lista maior.
     const limit = dropped.size ? MAX_LIST_WIDE : Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);
     pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }] } });

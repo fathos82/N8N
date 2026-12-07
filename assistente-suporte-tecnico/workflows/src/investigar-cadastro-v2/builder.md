@@ -24,13 +24,15 @@ Peça só o necessário: **uma consulta basta na maioria dos casos**. Acrescente
 - A primeira é a do **próprio campo vazio** ("não aparece corretivo na calagem" → `v_catalog` com `kind: "fertilizer"`, `category: "lime"`).
 - "Não consigo cadastrar propriedade/área/análise" → o nível anterior **e** `v_account` (limite do plano).
 - "Não aparece parcelamento" → `v_area_parcellings` (já cruza a cultura de cada área com os parcelamentos que servem).
-- "Não aparece setor / análise / recomendação para um setor" → `v_sectors`: as contagens por setor (`soilAnalyses`, `plantAnalyses`, `correctionAdvices`, `maintenanceAdvices`, `foliarAdvices`, `diaryEntries`) respondem de uma vez. Ex.: setores sem análise foliar: `match {"plantAnalyses": 0}`.
+- "Não aparece setor / análise / recomendação para um setor" → `v_sectors`: as contagens por setor (`soilAnalyses`, `leafAnalyses`, `correctionRecommendations`, `maintenanceRecommendations`, `leafRecommendations`, `diaryTasks`) respondem de uma vez. Ex.: setores sem análise foliar: `match {"leafAnalyses": 0}`.
 - Nome de propriedade, área ou setor citado: **não filtre por ele** (o nome escrito pelo usuário pode não bater). Liste o nível e o próximo passo compara.
 - Contagem: `$group` na consulta, nunca deixe para contar de cabeça. Para "quais" ou "quantos" em muitas linhas (tarefas, setores), agrupe (`$group` por `sector`, `taskStatus`…) em vez de listar.
 - Filtros por nome (`property`, `area`, `sector`, `name`) são descartados pelo fluxo: não os use.
 - Diário: atrasada = `taskStatus: "pending"` com `scheduledDate` (texto `AAAA-MM-DD`) menor que a data de hoje (no Contexto), como texto: `{"scheduledDate": {"$lt": "<hoje>"}}`.
 
 ## Termos que se confundem
+
+- **Análise** foliar (exame da folha) → `leafAnalyses` / `type: "leaf"` em `v_analyses`. **Recomendação** foliar (o que aplicar) → `leafRecommendations` / `type: "leaf"` em `v_advices`. O mesmo vale para solo e correção.
 
 - **Parcelamento** (cronograma de adubação) → `v_parcellings` / `v_area_parcellings`.
 - **Pacote** de produtos/fertilizantes → `v_catalog` com `kind: "pack"`. Cultura → `kind: "culture"`; defensivo → `kind: "defensive"`.
@@ -42,9 +44,9 @@ Peça só o necessário: **uma consulta basta na maioria dos casos**. Acrescente
 |---|---|---|
 | `v_properties` | propriedade | `property`, `areas` (quantas) |
 | `v_areas` | área | `property`, `area`, `culture` (`cafeArabica`, `cafeConilon`…), `sectors` (quantos) |
-| `v_sectors` | setor | `property`, `area`, `culture`, `sector`, `soilAnalyses`, `plantAnalyses`, `correctionAdvices`, `maintenanceAdvices`, `foliarAdvices`, `diaryEntries` (quantos de cada) |
-| `v_analyses` | análise | `type` (`soil` solo, `plant` foliar), `name`, `sampledAt`, `culture`, `property`, `area`, `sectors` (nomes), `usedInCorrectionAdvices`, `usedInMaintenanceAdvices` |
-| `v_advices` | recomendação | `type` (`correction`, `maintenance`, `foliar`), `name`, `createdAt`, `property`, `area`, `sectors` (nomes), `soilAnalysis`, `parcelling` ({`name`, `culture`, `cropStage`}), `correctionAdvice`, `cropStage`, `products` (nomes), `applicationDate` |
+| `v_sectors` | setor | `property`, `area`, `culture`, `sector`, `soilAnalyses`, `leafAnalyses`, `correctionRecommendations`, `maintenanceRecommendations`, `leafRecommendations`, `diaryTasks` (quantos de cada) |
+| `v_analyses` | análise | `type` (`soil` solo, `leaf` foliar), `name`, `sampledAt`, `culture`, `property`, `area`, `sectors` (nomes), `usedInCorrectionRecommendations`, `usedInMaintenanceRecommendations` |
+| `v_advices` | recomendação | `type` (`correction`, `maintenance`, `leaf` foliar), `name`, `createdAt`, `property`, `area`, `sectors` (nomes), `soilAnalysis`, `parcelling` ({`name`, `culture`, `cropStage`}), `correctionRecommendation`, `cropStage`, `products` (nomes), `applicationDate` |
 | `v_parcellings` | parcelamento | `isPublic`, `name`, `culture`, `cropStage` (`growth`, `production`, `prune`), `properties` (nomes das fazendas) |
 | `v_catalog` | item de catálogo | `kind` (`fertilizer`, `manufacturer`, `pack`, `culture`, `defensive`, `productRequest`), `isPublic`, `name`, `active`, `category` (fertilizante: `lime` corretivo, `conditioner` condicionador/gesso, `fertilizer`, `special`), `manufacturer`, `status`, `packItems` (fertilizantes do pacote), `classes` e `activeIngredients` (defensivo) |
 | `v_area_parcellings` | área | `property`, `area`, `culture`, `compatibleTotal`, `compatibleParcellings` (lista com `name`, `cropStage`, `isPublic`) |

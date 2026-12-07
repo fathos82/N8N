@@ -323,19 +323,19 @@ const views = {
      "soilAnalyses": {
       "$size": "$_soilanalyses"
      },
-     "plantAnalyses": {
+     "leafAnalyses": {
       "$size": "$_plantanalyses"
      },
-     "correctionAdvices": {
+     "correctionRecommendations": {
       "$size": "$_plantingadvices"
      },
-     "maintenanceAdvices": {
+     "maintenanceRecommendations": {
       "$size": "$_fertilizationplanadvices"
      },
-     "foliarAdvices": {
+     "leafRecommendations": {
       "$size": "$_foliarapplicationadvices"
      },
-     "diaryEntries": {
+     "diaryTasks": {
       "$size": "$_fielddiaryentries"
      }
     }
@@ -373,7 +373,7 @@ const views = {
         "_id": 0,
         "userId": "$user",
         "type": {
-         "$literal": "plant"
+         "$literal": "leaf"
         },
         "analysisId": {
          "$toString": "$_id"
@@ -553,10 +553,10 @@ const views = {
       "$first": "$_a.name"
      },
      "sectors": "$_s.name",
-     "usedInCorrectionAdvices": {
+     "usedInCorrectionRecommendations": {
       "$size": "$_plantingadvices"
      },
-     "usedInMaintenanceAdvices": {
+     "usedInMaintenanceRecommendations": {
       "$size": "$_fertilizationplanadvices"
      }
     }
@@ -661,7 +661,7 @@ const views = {
         "_id": 0,
         "userId": "$user",
         "type": {
-         "$literal": "foliar"
+         "$literal": "leaf"
         },
         "adviceId": {
          "$toString": "$_id"
@@ -962,7 +962,7 @@ const views = {
      "parcelling": {
       "$first": "$_pa"
      },
-     "correctionAdvice": {
+     "correctionRecommendation": {
       "$first": "$_ca.name"
      },
      "products": {
@@ -1040,11 +1040,25 @@ const views = {
    },
    {
     "$set": {
-     "properties": "$_f.name"
+     "properties": {
+      "$cond": [
+       {
+        "$eq": [
+         "$isPublic",
+         true
+        ]
+       },
+       [],
+       "$_f.name"
+      ]
+     }
     }
    },
    {
-    "$unset": "_f"
+    "$unset": [
+     "_f",
+     "farmIds"
+    ]
    }
   ]
  ],

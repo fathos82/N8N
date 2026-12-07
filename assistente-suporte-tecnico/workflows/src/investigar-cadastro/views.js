@@ -56,9 +56,9 @@ const views = {
     { $project: {
       userId: 1, propertyId: 1, property: { $first: '$_p.name' }, areaId: 1, area: { $first: '$_a.name' },
       culture: { $first: '$_a.culture' }, sectorId: 1, sector: 1,
-      soilAnalyses: { $size: '$_soilanalyses' }, plantAnalyses: { $size: '$_plantanalyses' },
-      correctionAdvices: { $size: '$_plantingadvices' }, maintenanceAdvices: { $size: '$_fertilizationplanadvices' },
-      foliarAdvices: { $size: '$_foliarapplicationadvices' }, diaryEntries: { $size: '$_fielddiaryentries' },
+      soilAnalyses: { $size: '$_soilanalyses' }, leafAnalyses: { $size: '$_plantanalyses' },
+      correctionRecommendations: { $size: '$_plantingadvices' }, maintenanceRecommendations: { $size: '$_fertilizationplanadvices' },
+      leafRecommendations: { $size: '$_foliarapplicationadvices' }, diaryTasks: { $size: '$_fielddiaryentries' },
     } },
   ]],
 
@@ -67,7 +67,7 @@ const views = {
     { $project: { _id: 0, userId: '$user', type: { $literal: 'soil' }, analysisId: { $toString: '$_id' }, name: 1,
       sampledAt: 1, culture: null, propertyId: '$prop', areaId: '$area', sectorIds: '$sectors', createdAt: 1 } },
     { $unionWith: { coll: 'plantanalyses', pipeline: [
-      { $project: { _id: 0, userId: '$user', type: { $literal: 'plant' }, analysisId: { $toString: '$_id' }, name: 1,
+      { $project: { _id: 0, userId: '$user', type: { $literal: 'leaf' }, analysisId: { $toString: '$_id' }, name: 1,
         sampledAt: { $dateToString: { date: '$sampleAt', format: '%Y-%m-%d' } }, culture: 1,
         propertyId: '$prop', areaId: '$area', sectorIds: '$sectors', createdAt: 1 } },
     ] } },
@@ -79,7 +79,7 @@ const views = {
     { $project: {
       userId: 1, type: 1, analysisId: 1, name: 1, sampledAt: 1, culture: 1, createdAt: 1,
       property: { $first: '$_p.name' }, area: { $first: '$_a.name' }, sectors: '$_s.name',
-      usedInCorrectionAdvices: { $size: '$_plantingadvices' }, usedInMaintenanceAdvices: { $size: '$_fertilizationplanadvices' },
+      usedInCorrectionRecommendations: { $size: '$_plantingadvices' }, usedInMaintenanceRecommendations: { $size: '$_fertilizationplanadvices' },
     } },
   ]],
 
@@ -98,7 +98,7 @@ const views = {
         fertilizations: { $size: { $ifNull: ['$fertilizations', []] } }, mixtures: { $size: { $ifNull: ['$mixtures', []] } } } },
     ] } },
     { $unionWith: { coll: 'foliarapplicationadvices', pipeline: [
-      { $project: { _id: 0, userId: '$user', type: { $literal: 'foliar' }, adviceId: { $toString: '$_id' }, name: 1, createdAt: 1,
+      { $project: { _id: 0, userId: '$user', type: { $literal: 'leaf' }, adviceId: { $toString: '$_id' }, name: 1, createdAt: 1,
         applicationDate: 1, propertyId: '$prop', areaId: '$area', sectorIds: '$sectors',
         products: '$products.productCommercialName.name' } },
     ] } },
@@ -112,7 +112,7 @@ const views = {
     { $project: {
       userId: 1, type: 1, adviceId: 1, name: 1, createdAt: 1, applicationDate: 1, cropStage: 1, fertilizations: 1, mixtures: 1,
       property: { $first: '$_p.name' }, area: { $first: '$_a.name' }, sectors: '$_s.name',
-      soilAnalysis: { $first: '$_sa.name' }, parcelling: { $first: '$_pa' }, correctionAdvice: { $first: '$_ca.name' },
+      soilAnalysis: { $first: '$_sa.name' }, parcelling: { $first: '$_pa' }, correctionRecommendation: { $first: '$_ca.name' },
       products: { $ifNull: ['$products', '$_f.name'] },
     } },
   ]],
@@ -122,8 +122,9 @@ const views = {
     { $project: { _id: 0, parcellingId: { $toString: '$_id' }, userId: 1, bindingUserIds: 1, isPublic: 1, name: 1,
       culture: 1, cropStage: 1, typeParcelling: 1, farmIds: 1 } },
     namesByIds('props', 'farmIds', '_f'),
-    { $set: { properties: '$_f.name' } },
-    { $unset: '_f' },
+    // Parcelamento da plataforma não mostra a que fazendas está vinculado (podem ser de outras contas).
+    { $set: { properties: { $cond: [{ $eq: ['$isPublic', true] }, [], '$_f.name'] } } },
+    { $unset: ['_f', 'farmIds'] },
   ]],
 
   // Catálogo: fertilizantes, fabricantes, pacotes, culturas, defensivos e pedidos de produto.
