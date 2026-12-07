@@ -12,7 +12,7 @@ Somente este JSON, sem texto fora dele:
 
 - De **1 a 4** consultas. Cada uma responde uma pergunta diferente. Se nenhuma view serve para o que o usuário pergunta, devolva `{"queries": []}`.
 - As consultas rodam **independentes**: uma não pode usar o resultado da outra.
-- `view`: uma das views permitidas (no Contexto).
+- `view`: qualquer uma das views da tabela. O cadastro do Contexto é uma pista; escolha pelo que o usuário pergunta.
 - `match`: filtro **só pelos campos da view**. **Não escreva `userId`, ids nem nomes de pessoas**: o fluxo coloca o escopo do usuário sozinho. Filtre só pelo que o relato pediu (não acrescente status, cultura ou fase que ninguém citou).
 - Para **listar**: `fields` (só os campos que explicam o problema) e `limit` (até 30). O fluxo devolve a lista e o total.
 - Para **contar ou agrupar**: `stages` com `$group` (e, se precisar, `$sort`); deixe `fields` vazio. Ex.: `[{"$group": {"_id": "$taskStatus", "n": {"$sum": 1}}}]`.
@@ -29,6 +29,12 @@ Peça só o necessário: **uma consulta basta na maioria dos casos**. Acrescente
 - Contagem: `$group` na consulta, nunca deixe para contar de cabeça. Para "quais" ou "quantos" em muitas linhas (tarefas, setores), agrupe (`$group` por `sector`, `taskStatus`…) em vez de listar.
 - Filtros por nome (`property`, `area`, `sector`, `name`) são descartados pelo fluxo: não os use.
 - Diário: atrasada = `taskStatus: "pending"` com `scheduledDate` (texto `AAAA-MM-DD`) menor que a data de hoje (no Contexto), como texto: `{"scheduledDate": {"$lt": "<hoje>"}}`.
+
+## Termos que se confundem
+
+- **Parcelamento** (cronograma de adubação) → `v_parcellings` / `v_area_parcellings`.
+- **Pacote** de produtos/fertilizantes → `v_catalog` com `kind: "pack"`. Cultura → `kind: "culture"`; defensivo → `kind: "defensive"`.
+- Não filtre por `isPublic`: os da plataforma e os do usuário sempre vêm juntos, marcados.
 
 ## Views
 
@@ -52,7 +58,6 @@ Peça só o necessário: **uma consulta basta na maioria dos casos**. Acrescente
 
 - Hoje: {{ $now.toFormat('yyyy-MM-dd') }}
 - Cadastro (classificador): {{ $('Mapping').first().json.category }} — {{ $('Map Brief').first().json.item }}
-- Views permitidas: {{ ({prop:'v_properties, v_account, v_consents',area:'v_areas, v_properties, v_account',setor:'v_sectors, v_areas, v_properties',solo:'v_sectors, v_analyses, v_account, v_regions',folan:'v_sectors, v_analyses, v_account',corr:'v_catalog, v_sectors, v_analyses, v_advices',manut:'v_area_parcellings, v_parcellings, v_catalog, v_sectors, v_advices, v_analyses',parc:'v_area_parcellings, v_parcellings, v_areas',folrec:'v_catalog, v_sectors, v_advices, v_analyses',fert:'v_catalog',pack:'v_catalog',diario:'v_diary, v_sectors, v_advices'})[$('Mapping').first().json.category] || 'todas' }}
 - O que o cadastro exige, por etapa:
 {{ $('Map Brief').first().json.brief }}
 - Nome citado pelo usuário: {{ $('Input').first().json.filter || 'nenhum' }}

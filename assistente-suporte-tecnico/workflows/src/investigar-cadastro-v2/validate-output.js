@@ -16,6 +16,26 @@ if (o.scope_denied === true) {
   o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';
 }
 if (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];
+// Causa só vale se comprovada: aponta uma origem consultada e, quando é "falta algo", esse algo tem de ser um
+// pré-requisito do cadastro no mapa (o próprio cadastro nunca é causa). Senão, vira "não encontrei o motivo".
+if (o.found === true && $('Merge Results').isExecuted) {
+  const c = o.cause ?? {};
+  const ok = $('Merge Results').first().json.results.filter((r) => !r.erro);
+  const seen = ok.map((r) => r.origem);
+  // "você ainda não cadastrou": só se a origem veio completa e sem nenhum registro próprio.
+  const noneOwn = ok.some((r) => r.origem === c.source && !r.aviso && r.proprios === 0);
+  const required = $('Map Brief').first().json.required ?? {};
+  const mapped = $('Mapping').first().json.category !== 'other';
+  const proven = c.type === 'info' ? seen.includes(c.source)
+    : c.type === 'not_registered' ? noneOwn
+    : ['missing', 'inactive', 'incompatible', 'limit', 'not_in_account'].includes(c.type) && (c.type === 'not_in_account' || seen.includes(c.source))
+      && !(c.type === 'missing' && mapped && !(c.key in required));
+  if (!proven) {
+    o.found = false; o.hypothesis = true; o.possible_bug = null;
+    o.diagnosis = 'Verifiquei os cadastros relacionados e não encontrei neles o motivo.';
+    o.next_steps = [];
+  }
+}
 const checked = Array.isArray(o.checked) ? o.checked.slice(0, 8).map((c) => ({
   item: scrub(c?.item), found: c?.found === true, detail: scrub(c?.detail ?? null) })) : [];
 // Fora do modo de investigação não há nada da conta do usuário.

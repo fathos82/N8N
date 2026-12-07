@@ -1,20 +1,8 @@
 // Why Code: trava determinística entre o montador (LLM) e o banco. Valida cada consulta proposta, impõe o escopo
 // em código (o modelo nunca escreve ids) e monta uma pipeline de aggregate por consulta.
 // Saída: um item { ok: true, view, purpose, args } por consulta válida, ou um único { ok: false, reason }.
-const VIEWS_BY_CAT = {
-  prop: ['v_properties', 'v_account', 'v_consents'],
-  area: ['v_areas', 'v_properties', 'v_account'],
-  setor: ['v_sectors', 'v_areas', 'v_properties'],
-  solo: ['v_sectors', 'v_analyses', 'v_account', 'v_regions'],
-  folan: ['v_sectors', 'v_analyses', 'v_account'],
-  corr: ['v_catalog', 'v_sectors', 'v_analyses', 'v_advices'],
-  manut: ['v_area_parcellings', 'v_parcellings', 'v_catalog', 'v_sectors', 'v_advices', 'v_analyses'],
-  parc: ['v_area_parcellings', 'v_parcellings', 'v_areas'],
-  folrec: ['v_catalog', 'v_sectors', 'v_advices', 'v_analyses'],
-  fert: ['v_catalog'],
-  pack: ['v_catalog'],
-  diario: ['v_diary', 'v_sectors', 'v_advices'],
-};
+// Todas as views são permitidas em qualquer cadastro: quem protege os dados é o escopo imposto abaixo, e
+// restringir por categoria impedia de verificar a causa quando o classificador errava ou o caso cruzava assuntos.
 const ALL = ['v_properties', 'v_areas', 'v_sectors', 'v_analyses', 'v_advices', 'v_parcellings', 'v_area_parcellings',
   'v_catalog', 'v_diary', 'v_account', 'v_support', 'v_consents', 'v_regions'];
 const PUBLIC = new Set(['v_catalog', 'v_parcellings', 'v_regions']); // têm itens da plataforma (isPublic)
@@ -34,9 +22,9 @@ const FILTERS = {
   v_sectors: ['culture', 'soilAnalyses', 'plantAnalyses', 'correctionAdvices', 'maintenanceAdvices', 'foliarAdvices', 'diaryEntries'],
   v_analyses: ['type', 'sampledAt', 'createdAt', 'usedInCorrectionAdvices', 'usedInMaintenanceAdvices'],
   v_advices: ['type', 'createdAt', 'applicationDate', 'cropStage', 'fertilizations', 'mixtures'],
-  v_parcellings: ['isPublic', 'culture', 'cropStage', 'typeParcelling'],
+  v_parcellings: ['culture', 'cropStage', 'typeParcelling'],
   v_area_parcellings: ['culture', 'compatibleTotal'],
-  v_catalog: ['kind', 'isPublic', 'active', 'category', 'status', 'createdAt'],
+  v_catalog: ['kind', 'active', 'category', 'status', 'createdAt'],
   v_diary: ['entryType', 'category', 'taskStatus', 'scheduledDate', 'origin', 'createdAt'],
   v_account: ['role', 'status', 'subscriptionStatus', 'paymentStatus', 'plan'],
   v_support: ['status', 'createdAt'],
@@ -47,7 +35,7 @@ const FILTERS = {
 const LABELS = {
   v_properties: ['property'], v_areas: ['property', 'area'], v_sectors: ['property', 'area', 'sector'],
   v_analyses: ['name', 'property', 'area', 'sectors'], v_advices: ['name', 'property', 'area', 'sectors'],
-  v_parcellings: ['name', 'properties'], v_area_parcellings: ['property', 'area'], v_catalog: ['name'],
+  v_parcellings: ['name', 'properties', 'isPublic'], v_area_parcellings: ['property', 'area'], v_catalog: ['name', 'isPublic'],
   v_diary: ['property', 'area', 'sector'], v_account: [], v_support: ['subject'], v_consents: [], v_regions: [],
 };
 
@@ -72,7 +60,6 @@ const clean = (node, view, dropped, kind) => {
 
 const fail = (reason) => [{ json: { ok: false, reason } }];
 const cat = $('Mapping').first().json.category;
-const allowed = VIEWS_BY_CAT[cat] ?? ALL;
 
 // Com resposta em JSON, o LLM Chain já entrega o objeto solto no item; sem isso, vem texto em `text`.
 let plan = Array.isArray($json.queries) || $json.view ? $json : null;
@@ -98,7 +85,7 @@ const farmers = (scope.matched?.length ? scope.matched : scope.farmers ?? []).ma
 // Valida uma consulta e monta a pipeline; devolve { error } se ela não passar.
 const build = (q) => {
   if (!q || typeof q !== 'object') return { error: 'consulta não é objeto' };
-  if (!allowed.includes(q.view)) return { error: `view ${q.view} fora das permitidas para ${cat}` };
+  if (!ALL.includes(q.view)) return { error: `view ${q.view} não existe` };
   if (!walk(q)) return { error: 'operador proibido na consulta' };
   const raw = q.match && typeof q.match === 'object' && !Array.isArray(q.match) ? q.match : {};
   let stages = Array.isArray(q.stages) ? q.stages : [];
@@ -136,7 +123,9 @@ const build = (q) => {
     pipeline.push(...stages, { $limit: 100 });
   } else {
     const fields = Array.isArray(q.fields) ? q.fields.filter((f) => typeof f === 'string' && /^[A-Za-z.]{1,40}$/.test(f)) : [];
-    const all = [...new Set([...LABELS[q.view], ...fields])];
+    // Além do pedido, voltam sempre os nomes e as colunas que distinguem uma linha da outra (status, tipo,
+    // cultura, fase…): sem elas o formatador adivinha.
+    const all = [...new Set([...LABELS[q.view], ...FILTERS[q.view], ...fields])].filter((f) => f !== 'createdAt' || fields.includes(f));
     const proj = fields.length ? Object.fromEntries([['_id', 0], ...all.map((f) => [f, 1])]) : { _id: 0, userId: 0 };
     // Nome descartado: a linha procurada pode estar em qualquer posição, então traz a lista maior.
     const limit = dropped.size ? MAX_LIST_WIDE : Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);

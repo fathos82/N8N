@@ -5,15 +5,32 @@ const planned = $('Guard').all().map((i) => i.json);
 if (!planned[0]?.ok) {
   return [{ json: { results: [], note: 'Nenhuma consulta foi executada: não foi possível verificar esta pergunta.' } }];
 }
-const LIMIT = Math.floor(16000 / planned.length); // teto de caracteres por consulta
+const LIMIT = Math.floor(24000 / planned.length); // teto de caracteres por consulta
+// O que cada origem contém, escrito por código: o formatador não depende do rótulo que o montador deu.
+const WHAT = {
+  v_properties: 'propriedades (fazendas)', v_areas: 'áreas', v_sectors: 'setores e quantos cadastros cada um tem',
+  v_analyses: 'análises de solo e foliares', v_advices: 'recomendações (correção, manutenção, foliar)',
+  v_parcellings: 'PARCELAMENTOS (cronograma de adubação; não são pacotes de produtos)',
+  v_area_parcellings: 'por área, os PARCELAMENTOS que servem para ela (não são pacotes de produtos)',
+  v_catalog: 'catálogo: o tipo de cada linha está no filtro (fertilizante, fabricante, pacote de produtos, cultura, defensivo, pedido)',
+  v_diary: 'tarefas do diário de campo', v_account: 'conta, plano e limites', v_support: 'chamados de suporte',
+  v_consents: 'aceites de termos', v_regions: 'referências regionais da plataforma',
+};
+// Listas aninhadas de objetos viram texto curto, para caber sem cortar linhas.
+const compact = (v) => {
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' && !Array.isArray(x)
+    ? Object.entries(x).map(([k, y]) => (k === 'isPublic' ? (y ? 'plataforma' : 'próprio') : y)).join(' | ') : compact(x)));
+  if (v && typeof v === 'object') return '$date' in v ? String(v.$date).slice(0, 10) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, compact(x)]));
+  return v;
+};
 const results = $input.all().map((item, i) => {
   const q = planned[i] ?? {};
   const r = item.json;
-  const base = { pergunta: q.purpose || q.view, origem: q.view };
+  const base = { origem: q.view, contem: WHAT[q.view], filtro: q.args?.pipeline?.[0]?.$match?.$and?.[1] ?? 'nenhum além do escopo' };
   const docs = r.structuredContent?.documents;
   if (r.error || r.isError || !docs) return { ...base, erro: 'esta consulta falhou' };
   const isList = docs.length === 1 && Array.isArray(docs[0]?.items);
-  const rows = isList ? docs[0].items : docs;
+  const rows = (isList ? docs[0].items : docs).map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, compact(v)])));
   const total = isList ? docs[0].total?.[0]?.n ?? 0 : rows.length;
   const kept = [...rows];
   while (kept.length > 1 && JSON.stringify(kept).length > LIMIT) kept.pop();
@@ -21,6 +38,8 @@ const results = $input.all().map((item, i) => {
   return {
     ...base,
     total,
+    // há algum registro que não é da plataforma? (usado pela checagem da causa)
+    proprios: kept.filter((r) => r.isPublic !== true && r._id?.isPublic !== true).length,
     linhas: kept,
     ...(partial ? { aviso: `LISTA INCOMPLETA: só ${kept.length} de ${total}. Não afirme que algo não existe nem liste "todos" a partir dela.` } : {}),
     ...(q.dropped?.length ? { observacao: `a consulta não filtrou por ${q.dropped.join(', ')}: compare você mesmo nas linhas` } : {}),
