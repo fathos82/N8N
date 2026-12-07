@@ -16,20 +16,21 @@ if (o.scope_denied === true) {
   o.diagnosis = o.diagnosis || 'Só consigo verificar os cadastros da sua própria conta.';
 }
 if (typeof o.found !== 'boolean') return [fail('Não foi possível consultar o cadastro agora.')];
-// Causa só vale se comprovada: aponta uma origem consultada e, quando é "falta algo", esse algo tem de ser um
-// pré-requisito do cadastro no mapa (o próprio cadastro nunca é causa). Senão, vira "não encontrei o motivo".
+// Causa só vale se comprovada: aponta uma origem consultada e não é nem circular (faltar o próprio cadastro que a
+// pessoa está fazendo) nem sem base (origem inteira vazia para algo que o cadastro nem exige). Senão, vira
+// "não encontrei o motivo".
 if (o.found === true && $('Merge Results').isExecuted) {
   const c = o.cause ?? {};
   const ok = $('Merge Results').first().json.results.filter((r) => !r.erro);
-  const seen = ok.map((r) => r.origem);
-  // "você ainda não cadastrou": só se a origem veio completa e sem nenhum registro próprio.
-  const noneOwn = ok.some((r) => r.origem === c.source && !r.aviso && r.proprios === 0);
+  const fromSource = ok.filter((r) => r.origem === c.source);
   const required = $('Map Brief').first().json.required ?? {};
-  const mapped = $('Mapping').first().json.category !== 'other';
-  const proven = c.type === 'info' ? seen.includes(c.source)
+  // "você ainda não cadastrou": só se a origem veio completa e sem nenhum registro próprio.
+  const noneOwn = fromSource.some((r) => !r.aviso && r.proprios === 0);
+  const circular = c.type === 'missing' && c.key === $('Mapping').first().json.category;
+  const unfounded = c.type === 'missing' && fromSource.every((r) => r.total === 0) && !(c.key in required);
+  const proven = c.type === 'not_in_account' ? true
     : c.type === 'not_registered' ? noneOwn
-    : ['missing', 'inactive', 'incompatible', 'limit', 'not_in_account'].includes(c.type) && (c.type === 'not_in_account' || seen.includes(c.source))
-      && !(c.type === 'missing' && mapped && !(c.key in required));
+    : ['missing', 'inactive', 'incompatible', 'limit', 'info'].includes(c.type) && fromSource.length > 0 && !circular && !unfounded;
   if (!proven) {
     o.found = false; o.hypothesis = true; o.possible_bug = null;
     o.diagnosis = 'Verifiquei os cadastros relacionados e não encontrei neles o motivo.';
