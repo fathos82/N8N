@@ -22,5 +22,5 @@ const item = m.item?.name ? `${m.item.name}${m.item.steps?.length ? ` (etapas: $
 // Chaves que podem ser causa de "falta": os pré-requisitos do cadastro (nunca ele mesmo).
 const cat = $('Mapping').first().json.category;
 const required = {};
-for (const r of m.requires || []) if (r.key !== cat && !SKIP.has(r.key)) required[r.key] = r.name;
+for (const r of m.requires || []) if (r.key !== cat) required[r.key] = r.name;
 return [{ json: { item, brief: lines.length ? lines.join('\n') : '- sem pré-requisitos no mapa', required } }];

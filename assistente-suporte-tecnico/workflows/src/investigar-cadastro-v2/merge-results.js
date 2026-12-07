@@ -41,6 +41,10 @@ const results = $input.all().map((item, i) => {
     // há algum registro que não é da plataforma? (usado pela checagem da causa)
     proprios: kept.filter((r) => r.isPublic !== true && r._id?.isPublic !== true).length,
     linhas: kept,
+    // Filtro do montador (além do escopo): a ausência só significa "não atende o filtro".
+    ...(typeof base.filtro === 'object' ? { leitura: total === 0
+      ? 'NENHUM registro atende este filtro (esta é a resposta para a pergunta feita pelo filtro)'
+      : 'só aparecem os que atendem o filtro: quem não está aqui NÃO atende o filtro, mas pode existir' } : {}),
     ...(partial ? { aviso: `LISTA INCOMPLETA: só ${kept.length} de ${total}. Não afirme que algo não existe nem liste "todos" a partir dela.` } : {}),
     ...(q.dropped?.length ? { observacao: `a consulta não filtrou por ${q.dropped.join(', ')}: compare você mesmo nas linhas` } : {}),
   };

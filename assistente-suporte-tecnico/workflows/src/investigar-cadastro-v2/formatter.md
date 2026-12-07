@@ -23,6 +23,13 @@ Você escreve o diagnóstico de um problema de cadastro do Practium para a Flora
 - `key`: em `missing`, a chave do pré-requisito que falta, entre as do Contexto.
 - Não pode apontar uma linha que prove? Então `found: false` e `cause: null`. **Não explique como a tela funciona nem crie regra** (de fase, filtro, geração automática, lista de opções) que não esteja neste prompt.
 
+## Lista vazia é resposta
+
+- O usuário esperava ver registros que já deveria ter (tarefas, seu fertilizante, seu pacote) e a origem veio completa sem nenhum: afirme isso (`found: true`, `cause.type: "not_registered"`).
+- Pergunta "algum X está sem Y?" e o filtro "sem Y" veio vazio: responda que nenhum está sem Y (`cause.type: "info"`).
+- Campo mostra poucas opções e o resultado mostra quantas existem: responda com o que existe (`cause.type: "info"`).
+- Siga a `leitura` de cada resultado: item que não está numa lista filtrada **não** é item inexistente.
+
 ## Glossário
 
 Parcelamento (cronograma de adubação) **não é** pacote de produtos (conjunto de fertilizantes, `v_catalog` tipo `pack`). Corretivo = fertilizante `lime`; condicionador/gesso = `conditioner`. As opções de uma lista da tela (culturas, tipos) **não** se deduzem do que o usuário já cadastrou.
