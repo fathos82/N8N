@@ -8,8 +8,9 @@ __TABLE__
 Traduza as palavras do usuário para os assuntos pela coluna das telas. Se o relato puder ser de mais de um assunto (ex.: "adubação" pode ser rec_manutencao, rec_correcao ou parcelamento), inclua todos. Se um cadastro depende de outro (análise precisa de setor; recomendação precisa de análise), inclua o assunto anterior numa consulta separada.
 
 ## Formato
-{"access": false, "queries": [{"purpose": "o que esta busca procura", "subjects": [], "collections": [], "httpStatus": [], "status": [], "methods": [], "terms": [], "days": 7}]}
+{"focus": [], "access": false, "queries": [{"purpose": "o que esta busca procura", "subjects": [], "collections": [], "httpStatus": [], "status": [], "methods": [], "terms": [], "days": 7}]}
 
+- `focus`: o assunto que a pessoa CITOU (chaves da tabela). Só os logs desses assuntos serão analisados. Inclua as alternativas quando a palavra for ambígua (ex.: "adubação"). Só inclua um pré-requisito se a falha citada puder estar registrada nele. Quem cita um cadastro ("área", "parcelamento", "foto do laudo") tem foco só nele. Problema de entrar ou sessão: ["acesso"]. Relato vago, sem cadastro nem tela ("deu erro"): deixe vazio.
 - De 1 a 4 consultas. Dentro de uma consulta a busca é inclusiva: basta o log casar com um dos aspectos, e quem casa com mais aparece primeiro. Aspectos diferentes que não devem se misturar vão em consultas diferentes.
 - `subjects` e `collections`: só valores da tabela.
 - `terms`: palavras ou trechos curtos que podem estar na mensagem de erro, na rota ou no tipo do evento, em português e em inglês quando fizer sentido (ex.: "parcelamento", "Pm1", "deleted").

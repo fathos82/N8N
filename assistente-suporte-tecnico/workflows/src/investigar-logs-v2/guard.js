@@ -59,6 +59,9 @@ const asked = (Array.isArray(plan.queries) ? plan.queries : []).slice(0, MAX_QUE
 const access = asked.some((q) => q.subjects.includes('acesso')) || plan.access === true;
 const oldest = Math.min(now - DEFAULT_DAYS * 864e5, ...asked.map((q) => q.from));
 
+// Assunto que a pessoa citou: só os logs dele chegam à resposta (vazio = relato vago, chega tudo).
+const focus = strings(plan.focus).filter((s) => SUBJECTS.has(s) && s !== 'outros');
+
 const PROJECT = { _id: 0, createdAt: 1, logType: 1, status: 1, httpStatus: 1, method: 1, route: 1, subject: 1, message: 1 };
 const mine = { $match: { author: uid, ...(access ? {} : { sessionNoise: { $ne: true } }) } };
 const facets = {};
@@ -73,6 +76,9 @@ asked.forEach((q, i) => {
     { $project: PROJECT },
   ];
 });
+if (focus.length) {
+  facets.focus = [mine, { $match: { subject: { $in: focus } } }, { $sort: { createdAt: -1 } }, { $limit: MAX_ROWS }, { $project: PROJECT }];
+}
 // Sempre: o que o usuário fez por último, a contagem do período e as falhas gerais da plataforma.
 facets.recent = [mine, { $sort: { createdAt: -1 } }, { $limit: 12 }, { $project: PROJECT }];
 facets.totals = [mine, { $group: { _id: { subject: '$subject', httpStatus: '$httpStatus' }, n: { $sum: 1 }, last: { $max: '$createdAt' } } },
@@ -91,5 +97,7 @@ return [{ json: {
   queries: asked.map((q, i) => ({ id: `q${i}`, purpose: q.purpose, filters: q.out.map((c) => c.label),
     from: new Date(q.from).toISOString() })),
   days: Math.round((now - oldest) / 864e5),
+  focus,
+  access,
   args: { connectionId: 'preconfigured', database: 'practium', collection: 'v_logs', pipeline },
 } }];

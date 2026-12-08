@@ -25,12 +25,17 @@ const add = (r, found) => {
   } else { row.seen.add(ms); row.found.add(found); row.when = Math.max(row.when, ms); }
 };
 plan.queries.forEach((q) => (doc[q.id] ?? []).forEach((r) => add(r, q.purpose || q.filters.join(', '))));
+(doc.focus ?? []).forEach((r) => add(r, 'assunto citado'));
 (doc.recent ?? []).forEach((r) => add(r, 'atividade recente'));
 (doc.platform ?? []).forEach((r) => add(r, 'FALHA GERAL DA PLATAFORMA (não é do usuário)'));
-const logs = [...rows.values()].sort((a, b) => b.when - a.when).map((r, i) => ({
+// Corte por assunto em código: com o assunto citado, os outros nem chegam à resposta. Em queixa de acesso
+// a sessão expirada aparece em qualquer rota e fica.
+const focus = plan.focus ?? [];
+const wanted = (subject, code) => !focus.length || focus.includes(subject) || (plan.access && [401, 406].includes(code));
+const logs = [...rows.values()].filter((r) => wanted(r.subject, r.httpStatus)).sort((a, b) => b.when - a.when).map((r, i) => ({
   n: i + 1, age: age(r.when), at: new Date(r.when).toISOString(), times: r.seen.size, subject: r.subject, logType: r.logType,
   status: r.status, httpStatus: r.httpStatus, method: r.method, route: r.route, message: r.message, foundBy: [...r.found],
 }));
-const totals = (doc.totals ?? []).map((t) => ({ subject: t._id.subject, httpStatus: t._id.httpStatus, n: t.n, last: age(time(t.last)) }));
+const totals = (doc.totals ?? []).filter((t) => wanted(t._id.subject, t._id.httpStatus)).map((t) => ({ subject: t._id.subject, httpStatus: t._id.httpStatus, n: t.n, last: age(time(t.last)) }));
 const empty = plan.queries.filter((q) => !(doc[q.id] ?? []).length).map((q) => q.purpose || q.filters.join(', '));
 return [{ json: { failed: false, days: plan.days, logs, totals, empty } }];
