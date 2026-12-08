@@ -25,7 +25,46 @@ const namesByIds = (from, idsField, as) => ({
   },
 });
 
+const glossary = require('../investigar-logs-v2/glossary');
+// Primeiro assunto do glossário que casar com a rota ou com o logType.
+const subjectSwitch = (value, fallback) => ({ $switch: {
+  branches: glossary.map((s) => ({
+    case: { $or: [
+      { $regexMatch: { input: '$route', regex: s[3] } },
+      ...(s[4] ? [{ $regexMatch: { input: '$logType', regex: s[4] } }] : []),
+    ] },
+    then: value(s),
+  })),
+  default: fallback,
+} });
+
 const views = {
+  // Um log por linha, já rotulado (assunto e collection do glossário do investigar_logs) e sem e-mail,
+  // stackTrace ou navegador. `author` é mantido sem renomear para o filtro usar o índice.
+  v_logs: ['logs', [
+    { $project: {
+      _id: 0, author: 1, createdAt: 1, logType: 1, status: 1, httpStatus: 1,
+      _r: { $regexFind: { input: '$log', regex: '(GET|POST|PUT|PATCH|DELETE) ([^ ?]+?)(?=[?:]|\\s|$)' } },
+      _h: { $regexFind: { input: '$log', regex: ' em (?:GET|POST|PUT|PATCH|DELETE) \\S+: ([\\s\\S]*)$' } },
+      _a: { $regexFind: { input: '$log', regex: '> ([\\s\\S]*)$' } },
+      log: 1,
+    } },
+    { $set: {
+      method: { $arrayElemAt: ['$_r.captures', 0] },
+      route: { $ifNull: [{ $arrayElemAt: ['$_r.captures', 1] }, ''] },
+      message: { $ifNull: [{ $arrayElemAt: ['$_h.captures', 0] }, { $arrayElemAt: ['$_a.captures', 0] }, '$log'] },
+    } },
+    { $set: {
+      subject: subjectSwitch((s) => s[0], 'outros'),
+      collection: subjectSwitch((s) => s[2], null),
+      sessionNoise: { $or: [
+        { $and: [{ $eq: ['$httpStatus', 401] }, { $regexMatch: { input: '$message', regex: 'não está logado' } }] },
+        { $and: [{ $eq: ['$httpStatus', 406] }, { $regexMatch: { input: '$message', regex: 'Refresh-Token' } }] },
+      ] },
+    } },
+    { $unset: ['_r', '_h', '_a', 'log'] },
+  ]],
+
   // Uma linha por propriedade, com o número de áreas.
   v_properties: ['props', [
     { $project: { _id: 0, userId: 1, propertyId: { $toString: '$_id' }, property: '$name' } },
@@ -239,6 +278,7 @@ const indexes = [
   ['manufacturers', { user: 1 }], ['manufacturers', { isPublic: 1 }],
   ['cultures', { userId: 1 }], ['agriculturaldefensives', { userId: 1 }], ['agriculturaldefensives', { isPublic: 1 }],
   ['requestproducts', { userId: 1 }],
+  ['logs', { author: 1, createdAt: -1 }],
   ['supporttickets', { user: 1 }], ['consents', { userId: 1 }], ['parcellings', { culture: 1 }],
 ];
 

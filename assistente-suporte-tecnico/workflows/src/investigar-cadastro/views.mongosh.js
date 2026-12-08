@@ -8,6 +8,1044 @@
 
 const d = db.getSiblingDB('practium');
 const views = {
+ "v_logs": [
+  "logs",
+  [
+   {
+    "$project": {
+     "_id": 0,
+     "author": 1,
+     "createdAt": 1,
+     "logType": 1,
+     "status": 1,
+     "httpStatus": 1,
+     "_r": {
+      "$regexFind": {
+       "input": "$log",
+       "regex": "(GET|POST|PUT|PATCH|DELETE) ([^ ?]+?)(?=[?:]|\\s|$)"
+      }
+     },
+     "_h": {
+      "$regexFind": {
+       "input": "$log",
+       "regex": " em (?:GET|POST|PUT|PATCH|DELETE) \\S+: ([\\s\\S]*)$"
+      }
+     },
+     "_a": {
+      "$regexFind": {
+       "input": "$log",
+       "regex": "> ([\\s\\S]*)$"
+      }
+     },
+     "log": 1
+    }
+   },
+   {
+    "$set": {
+     "method": {
+      "$arrayElemAt": [
+       "$_r.captures",
+       0
+      ]
+     },
+     "route": {
+      "$ifNull": [
+       {
+        "$arrayElemAt": [
+         "$_r.captures",
+         1
+        ]
+       },
+       ""
+      ]
+     },
+     "message": {
+      "$ifNull": [
+       {
+        "$arrayElemAt": [
+         "$_h.captures",
+         0
+        ]
+       },
+       {
+        "$arrayElemAt": [
+         "$_a.captures",
+         0
+        ]
+       },
+       "$log"
+      ]
+     }
+    }
+   },
+   {
+    "$set": {
+     "subject": {
+      "$switch": {
+       "branches": [
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "/sector/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^sector_"
+            }
+           }
+          ]
+         },
+         "then": "setor"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "/area/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^area_"
+            }
+           }
+          ]
+         },
+         "then": "area"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(user/)?prop/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^property_"
+            }
+           }
+          ]
+         },
+         "then": "propriedade"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/binding-users?/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^binding_user_"
+            }
+           }
+          ]
+         },
+         "then": "vinculo"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/soil-analysis/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^soil_analysis_"
+            }
+           }
+          ]
+         },
+         "then": "analise_solo"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/plant-analysis/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^plant_analysis_"
+            }
+           }
+          ]
+         },
+         "then": "analise_foliar"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/ocr/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^ocr_"
+            }
+           }
+          ]
+         },
+         "then": "leitura_laudo"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/planting/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^planting_advice_"
+            }
+           }
+          ]
+         },
+         "then": "rec_correcao"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/fertilization-plan/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^fertilization_plan_advice_"
+            }
+           }
+          ]
+         },
+         "then": "rec_manutencao"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/foliar-application/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^foliar_application_"
+            }
+           }
+          ]
+         },
+         "then": "rec_foliar"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/parcelling/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^parcelling_advice_"
+            }
+           }
+          ]
+         },
+         "then": "parcelamento"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/fertilizer-pack/"
+            }
+           }
+          ]
+         },
+         "then": "pacote"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/products/fertilizer/"
+            }
+           }
+          ]
+         },
+         "then": "fertilizante"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(agricultural-defensives|active-ingredients|pests)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^agricultural_defensive_"
+            }
+           }
+          ]
+         },
+         "then": "defensivo"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/manufacturer/"
+            }
+           }
+          ]
+         },
+         "then": "fabricante"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/cultures/"
+            }
+           }
+          ]
+         },
+         "then": "cultura"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/request-products/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^request_product_"
+            }
+           }
+          ]
+         },
+         "then": "solicitacao_produto"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(state-reference|fertilization-plan-reference)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(state_reference|fertilization_plan_reference)_"
+            }
+           }
+          ]
+         },
+         "then": "regiao"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/field-diary/"
+            }
+           }
+          ]
+         },
+         "then": "diario"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/support-tickets/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^support_ticket_"
+            }
+           }
+          ]
+         },
+         "then": "suporte"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(login|logout|refresh|isauth|auth/|user/(register|recover))"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(login|logout|register)$"
+            }
+           }
+          ]
+         },
+         "then": "acesso"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(consent|policies|policy-version)/"
+            }
+           }
+          ]
+         },
+         "then": "termos"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(user/plan/|plan/|payments/|gateway/|invoicing/)"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(checkout_|plan_|payment_)"
+            }
+           }
+          ]
+         },
+         "then": "plano"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/user/(get|updateProfile|profile/|getThemePreference|getPermissions)"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^user_profile_"
+            }
+           }
+          ]
+         },
+         "then": "perfil"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(dashboard|advices/stats|prop/stats)|^/activity-history/"
+            }
+           }
+          ]
+         },
+         "then": "painel"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(flora|bot)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^flora_"
+            }
+           }
+          ]
+         },
+         "then": "flora"
+        }
+       ],
+       "default": "outros"
+      }
+     },
+     "collection": {
+      "$switch": {
+       "branches": [
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "/sector/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^sector_"
+            }
+           }
+          ]
+         },
+         "then": "sectors"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "/area/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^area_"
+            }
+           }
+          ]
+         },
+         "then": "areas"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(user/)?prop/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^property_"
+            }
+           }
+          ]
+         },
+         "then": "props"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/binding-users?/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^binding_user_"
+            }
+           }
+          ]
+         },
+         "then": "bindingusers"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/soil-analysis/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^soil_analysis_"
+            }
+           }
+          ]
+         },
+         "then": "soilanalyses"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/plant-analysis/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^plant_analysis_"
+            }
+           }
+          ]
+         },
+         "then": "plantanalyses"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/ocr/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^ocr_"
+            }
+           }
+          ]
+         },
+         "then": null
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/planting/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^planting_advice_"
+            }
+           }
+          ]
+         },
+         "then": "plantingadvices"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/fertilization-plan/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^fertilization_plan_advice_"
+            }
+           }
+          ]
+         },
+         "then": "fertilizationplanadvices"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/foliar-application/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^foliar_application_"
+            }
+           }
+          ]
+         },
+         "then": "foliarapplicationadvices"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/parcelling/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^parcelling_advice_"
+            }
+           }
+          ]
+         },
+         "then": "parcellings"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/advices/fertilizer-pack/"
+            }
+           }
+          ]
+         },
+         "then": "fertilizerpacks"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/products/fertilizer/"
+            }
+           }
+          ]
+         },
+         "then": "fertilizers"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(agricultural-defensives|active-ingredients|pests)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^agricultural_defensive_"
+            }
+           }
+          ]
+         },
+         "then": "agriculturaldefensives"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/manufacturer/"
+            }
+           }
+          ]
+         },
+         "then": "manufacturers"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/cultures/"
+            }
+           }
+          ]
+         },
+         "then": "cultures"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/request-products/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^request_product_"
+            }
+           }
+          ]
+         },
+         "then": "requestproducts"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(state-reference|fertilization-plan-reference)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(state_reference|fertilization_plan_reference)_"
+            }
+           }
+          ]
+         },
+         "then": "statereferences"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/field-diary/"
+            }
+           }
+          ]
+         },
+         "then": "fielddiaryentries"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/support-tickets/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^support_ticket_"
+            }
+           }
+          ]
+         },
+         "then": "supporttickets"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(login|logout|refresh|isauth|auth/|user/(register|recover))"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(login|logout|register)$"
+            }
+           }
+          ]
+         },
+         "then": "users"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(consent|policies|policy-version)/"
+            }
+           }
+          ]
+         },
+         "then": "consents"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(user/plan/|plan/|payments/|gateway/|invoicing/)"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^(checkout_|plan_|payment_)"
+            }
+           }
+          ]
+         },
+         "then": "plans"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/user/(get|updateProfile|profile/|getThemePreference|getPermissions)"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^user_profile_"
+            }
+           }
+          ]
+         },
+         "then": "users"
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(dashboard|advices/stats|prop/stats)|^/activity-history/"
+            }
+           }
+          ]
+         },
+         "then": null
+        },
+        {
+         "case": {
+          "$or": [
+           {
+            "$regexMatch": {
+             "input": "$route",
+             "regex": "^/(flora|bot)/"
+            }
+           },
+           {
+            "$regexMatch": {
+             "input": "$logType",
+             "regex": "^flora_"
+            }
+           }
+          ]
+         },
+         "then": null
+        }
+       ],
+       "default": null
+      }
+     },
+     "sessionNoise": {
+      "$or": [
+       {
+        "$and": [
+         {
+          "$eq": [
+           "$httpStatus",
+           401
+          ]
+         },
+         {
+          "$regexMatch": {
+           "input": "$message",
+           "regex": "não está logado"
+          }
+         }
+        ]
+       },
+       {
+        "$and": [
+         {
+          "$eq": [
+           "$httpStatus",
+           406
+          ]
+         },
+         {
+          "$regexMatch": {
+           "input": "$message",
+           "regex": "Refresh-Token"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "$unset": [
+     "_r",
+     "_h",
+     "_a",
+     "log"
+    ]
+   }
+  ]
+ ],
  "v_properties": [
   "props",
   [
@@ -1723,7 +2761,7 @@ const views = {
   ]
  ]
 };
-const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}],["supporttickets",{"user":1}],["consents",{"userId":1}],["parcellings",{"culture":1}]];
+const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}],["logs",{"author":1,"createdAt":-1}],["supporttickets",{"user":1}],["consents",{"userId":1}],["parcellings",{"culture":1}]];
 
 for (const [col, key] of indexes) print(`índice ${col} ${JSON.stringify(key)} -> ${d.getCollection(col).createIndex(key)}`);
 
