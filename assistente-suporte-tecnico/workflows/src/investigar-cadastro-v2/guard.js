@@ -39,6 +39,33 @@ const LABELS = {
   v_diary: ['property', 'area', 'sector'], v_account: [], v_support: ['subject'], v_consents: [], v_regions: [],
 };
 
+// Resumo calculado sobre o conjunto INTEIRO de cada lista, para o corte de linhas não distorcer a resposta:
+// `by` conta por valor; `zero` conta quantas linhas têm aquele cadastro zerado.
+const SUMMARY = {
+  v_properties: { zero: ['areas'] },
+  v_areas: { by: ['property', 'culture'], zero: ['sectors'] },
+  v_sectors: { by: ['property', 'culture'], zero: ['soilAnalyses', 'leafAnalyses', 'correctionRecommendations', 'maintenanceRecommendations', 'leafRecommendations', 'diaryTasks'] },
+  v_analyses: { by: ['type', 'property'], zero: ['usedInCorrectionRecommendations', 'usedInMaintenanceRecommendations'] },
+  v_advices: { by: ['type', 'property', 'cropStage'] },
+  v_parcellings: { by: ['isPublic', 'culture', 'cropStage', 'typeParcelling'] },
+  v_area_parcellings: { by: ['culture'], zero: ['compatibleTotal'] },
+  v_catalog: { by: ['kind', 'isPublic', 'category', 'active', 'status'] },
+  v_diary: { by: ['taskStatus', 'entryType', 'category', 'property', 'area'] },
+  v_account: { by: ['role', 'status', 'subscriptionStatus', 'paymentStatus', 'plan'] },
+  v_support: { by: ['status'] },
+  v_consents: { by: ['type', 'status'] },
+};
+const MAX_GROUPS = 15;
+const summaryFacets = (view, stages) => {
+  // Um $project do montador pode tirar os campos, e a contagem sairia falsa: nesse caso não há resumo.
+  if (stages.some((s) => '$project' in s)) return {};
+  const { by = [], zero = [] } = SUMMARY[view] ?? {};
+  return Object.fromEntries([
+    ...by.map((f) => [`by_${f}`, [{ $group: { _id: `$${f}`, n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: MAX_GROUPS }]]),
+    ...zero.map((f) => [`zero_${f}`, [{ $match: { [f]: 0 } }, { $count: 'n' }]]),
+  ]);
+};
+
 // Remove do filtro os campos não aceitos, em qualquer nível; devolve null quando não sobra nada.
 const clean = (node, view, dropped, kind) => {
   const out = {};
@@ -129,7 +156,8 @@ const build = (q) => {
     const proj = fields.length ? Object.fromEntries([['_id', 0], ...all.map((f) => [f, 1])]) : { _id: 0, userId: 0, bindingUserIds: 0, farmIds: 0 };
     // Nome descartado: a linha procurada pode estar em qualquer posição, então traz a lista maior.
     const limit = dropped.size ? MAX_LIST_WIDE : Math.min(Math.max(Number(q.limit) || 20, 1), MAX_LIST);
-    pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }] } });
+    pipeline.push(...stages, { $facet: { items: [{ $limit: limit }, { $project: proj }], total: [{ $count: 'n' }],
+      own: [{ $match: { isPublic: { $ne: true } } }, { $count: 'n' }], ...summaryFacets(q.view, stages) } });
   }
   return { view: q.view, purpose: String(q.purpose ?? '').slice(0, 200), dropped: [...dropped], args: {
     connectionId: 'preconfigured', database: 'practium', collection: q.view, pipeline,

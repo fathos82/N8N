@@ -23,6 +23,18 @@ const compact = (v) => {
   if (v && typeof v === 'object') return '$date' in v ? String(v.$date).slice(0, 10) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, compact(x)]));
   return v;
 };
+// Contagens do conjunto inteiro, em formato curto. Campo vazio em todas as linhas não informa nada e sai.
+const summarize = (facets) => {
+  const out = {};
+  for (const [key, value] of Object.entries(facets)) {
+    const [kind, field] = key.split('_');
+    if (kind === 'zero') out[`com ${field} = 0`] = value[0]?.n ?? 0;
+    if (kind === 'by' && value.some((g) => g._id !== null)) {
+      out[`por ${field}`] = Object.fromEntries(value.map((g) => [g._id === null ? '(vazio)' : String(compact(g._id)), g.n]));
+    }
+  }
+  return out;
+};
 const results = $input.all().map((item, i) => {
   const q = planned[i] ?? {};
   const r = item.json;
@@ -35,17 +47,20 @@ const results = $input.all().map((item, i) => {
   const kept = [...rows];
   while (kept.length > 1 && JSON.stringify(kept).length > LIMIT) kept.pop();
   const partial = kept.length < total || (!isList && rows.length >= 100);
+  const resumo = isList && partial ? summarize(docs[0]) : {};
   return {
     ...base,
     total,
     // há algum registro que não é da plataforma? (usado pela checagem da causa)
-    proprios: kept.filter((r) => r.isPublic !== true && r._id?.isPublic !== true).length,
+    // Na lista, o banco conta sobre o conjunto inteiro, não só sobre as linhas presentes.
+    proprios: isList ? docs[0].own?.[0]?.n ?? 0 : kept.filter((r) => r._id?.isPublic !== true).length,
+    ...(Object.keys(resumo).length ? { resumo } : {}),
     linhas: kept,
     // Filtro do montador (além do escopo): a ausência só significa "não atende o filtro".
     ...(typeof base.filtro === 'object' ? { leitura: total === 0
       ? 'NENHUM registro atende este filtro (esta é a resposta para a pergunta feita pelo filtro)'
       : 'só aparecem os que atendem o filtro: quem não está aqui NÃO atende o filtro, mas pode existir' } : {}),
-    ...(partial ? { aviso: `LISTA INCOMPLETA: só ${kept.length} de ${total}. Não afirme que algo não existe nem liste "todos" a partir dela.` } : {}),
+    ...(partial ? { aviso: `LISTA INCOMPLETA: as linhas são só ${kept.length} exemplos de ${total}. Quantidades e "a maioria" vêm de \`total\` e \`resumo\` (que contam tudo), nunca das linhas. Não afirme que um nome não existe nem liste "todos" a partir delas.` } : {}),
     ...(q.dropped?.length ? { observacao: `a consulta não filtrou por ${q.dropped.join(', ')}: compare você mesmo nas linhas` } : {}),
   };
 });
