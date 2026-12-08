@@ -2761,7 +2761,7 @@ const views = {
   ]
  ]
 };
-const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}],["logs",{"author":1,"createdAt":-1}],["supporttickets",{"user":1}],["consents",{"userId":1}],["parcellings",{"culture":1}]];
+const indexes = [["sectors",{"userId":1}],["areas",{"userId":1}],["soilanalyses",{"user":1}],["plantanalyses",{"user":1}],["plantingadvices",{"user":1}],["fertilizationplanadvices",{"user":1}],["foliarapplicationadvices",{"user":1}],["plantingadvices",{"soilAnalysis":1}],["fertilizationplanadvices",{"soilAnalysis":1}],["parcellings",{"userId":1}],["parcellings",{"bindingUserIds":1}],["manufacturers",{"user":1}],["manufacturers",{"isPublic":1}],["cultures",{"userId":1}],["agriculturaldefensives",{"userId":1}],["agriculturaldefensives",{"isPublic":1}],["requestproducts",{"userId":1}],["logs",{"author":1,"createdAt":-1}],["supporttickets",{"user":1}],["consents",{"userId":1}],["parcellings",{"culture":1}],["logs",{"author":1,"createdAt":-1}],["logs",{"status":1,"createdAt":-1}],["logs",{"logType":1,"createdAt":-1}]];
 
 for (const [col, key] of indexes) print(`índice ${col} ${JSON.stringify(key)} -> ${d.getCollection(col).createIndex(key)}`);
 

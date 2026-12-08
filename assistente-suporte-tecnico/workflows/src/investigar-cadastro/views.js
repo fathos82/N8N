@@ -280,6 +280,8 @@ const indexes = [
   ['requestproducts', { userId: 1 }],
   ['logs', { author: 1, createdAt: -1 }],
   ['supporttickets', { user: 1 }], ['consents', { userId: 1 }], ['parcellings', { culture: 1 }],
+  // Coleção de logs (ferramenta investigar_logs): o MCP dela recusa busca sem índice (--indexCheck).
+  ['logs', { author: 1, createdAt: -1 }], ['logs', { status: 1, createdAt: -1 }], ['logs', { logType: 1, createdAt: -1 }],
 ];
 
 module.exports = { views, indexes };
